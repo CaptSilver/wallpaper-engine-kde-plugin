@@ -89,11 +89,11 @@ void* get_proc_address_mpv(void* ctx, const char* name) {
 int CreateMpvContex(mpv_handle* mpv, mpv_render_context** mpv_gl) {
     mpv_opengl_init_params gl_init_params { get_proc_address_mpv, nullptr };
     // No MPV_RENDER_PARAM_ADVANCED_CONTROL here: noFenceSync depends on its absence.
-    mpv_render_param       params[] { { MPV_RENDER_PARAM_API_TYPE,
-                                        const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL) },
-                                      { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params },
-                                      { MPV_RENDER_PARAM_INVALID, nullptr },
-                                      { MPV_RENDER_PARAM_INVALID, nullptr } };
+    mpv_render_param params[] { { MPV_RENDER_PARAM_API_TYPE,
+                                  const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL) },
+                                { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params },
+                                { MPV_RENDER_PARAM_INVALID, nullptr },
+                                { MPV_RENDER_PARAM_INVALID, nullptr } };
 
 #if defined(__linux__) || defined(__FreeBSD__)
     if (QGuiApplication::platformName().contains("xcb")) {

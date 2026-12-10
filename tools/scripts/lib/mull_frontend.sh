@@ -20,3 +20,32 @@ mull_frontend_config_reached() {
     hit="$(grep -aoE -m1 'cxx_(and_to_or|or_to_and|xor_to_or|lshift_to_rshift|rshift_to_lshift|bitwise_not_to_noop|remove_negation):' "$bin")"
     [[ -n "$hit" ]]
 }
+
+# Newest LLVM major the pinned Mull (MULL_VERSION in
+# src/backend_scene/cmake/FetchMull.cmake) ships a build for.  Mull's releases
+# trail Fedora's clang, so the instrumented trees build with this LLVM, which
+# Fedora installs next to the default as clangNN/llvmNN (preflight's
+# DEPS_FEDORA).  Bump it together with MULL_VERSION.
+MULL_LLVM_MAJOR=22
+
+# mull_clang <clang|clang++> [llvm_root]
+# The compiler for a mutation tree: <llvm_root>/llvm<MULL_LLVM_MAJOR>/bin/<name>
+# when installed, else /usr/bin/<name>, whose FetchMull error then names the
+# missing Mull build.  Run it where the build runs (inside the box).
+mull_clang() {
+    local name="$1" root="${2:-/usr/lib64}"
+    local pinned="$root/llvm$MULL_LLVM_MAJOR/bin/$name"
+    if [[ -x "$pinned" ]]; then echo "$pinned"; else echo "/usr/bin/$name"; fi
+}
+
+# mull_tree_needs_configure <build_dir> <cxx>
+# True when <build_dir> has no CMake cache, or one made with another C++
+# compiler: CMake cannot switch an existing tree's compiler, so it starts over.
+mull_tree_needs_configure() {
+    local cache="$1/CMakeCache.txt"
+    [[ -f "$cache" ]] || return 0
+    # Compared as a string: a path such as clang++ is not a safe regex.
+    local line
+    line="$(grep -m1 '^CMAKE_CXX_COMPILER:' "$cache")"
+    [[ "${line#*=}" != "$2" ]]
+}

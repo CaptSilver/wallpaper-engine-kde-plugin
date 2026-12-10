@@ -20,6 +20,10 @@ set -uo pipefail
 # preflight.sh runs this from whatever environment the gate was started in; the
 # cases pin these themselves, so an inherited value must not change their meaning.
 unset MULL_DIFF_BASE MULL_DIFF_MAX_LINES MUTATION_FATAL
+# Run the gate as if already inside the box, so no case reaches the real
+# distrobox.  The one case about the host-to-box hop unsets it and fakes
+# distrobox instead.
+export WEK_IN_CI=1
 
 REAL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 GATE="$REAL_ROOT/tools/scripts/mutation.sh"
@@ -1112,6 +1116,40 @@ bs_env="$(cat "$root/build/impl-mutation/mull-out/backend_scene_tests/observed-e
 check "backend_scene_tests is not given the GPU opt-in" \
       "" "$( grep -qx 'WEK_GPU_TESTS=1' <<<"$bs_env" && echo 1 || echo 0 )" 0 "$bs_env"
 
+# The instrumented binaries link libraries that exist only in the box (libmpv):
+# run on the host, the test binary died before main and Mull's warm-up "failed"
+# in 0 ms with no output, so the gate measured nothing.  From the host the
+# runner, and every test it launches, has to run in the box, with the
+# per-mutant cap and the test environment applied there.
+if [[ -f /run/.containerenv ]]; then
+    echo "  skip the runner-in-the-box case: already inside a container"
+else
+    root="$(make_qml_helper_root)"
+    fakebin="$(mktemp -d)"; TMPS+=("$fakebin")
+    cat > "$fakebin/distrobox" <<'FAKE'
+#!/usr/bin/env bash
+# Records the call, then runs whatever follows `--`.
+echo "$*" >> "$FAKE_DBOX_LOG"
+while [[ $# -gt 0 && "$1" != "--" ]]; do shift; done
+shift
+exec "$@"
+FAKE
+    chmod +x "$fakebin/distrobox"
+    out="$( cd "$root" && env -u WEK_IN_CI -u CI PATH="$fakebin:$PATH" FAKE_DBOX_LOG="$fakebin/log" \
+            MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 STUB_REPORT=nomutants \
+            "$GATE" --diff-only --strict 2>&1 )"; rc=$?
+    check "from the host, the runner runs in the box" \
+          "" "$( grep -q 'enter fedora --.*mull-runner' "$fakebin/log" 2>/dev/null && echo 0 || echo 1 )" 0 \
+          "$out"$'\n'"$(cat "$fakebin/log" 2>/dev/null)"
+    observed="$(cat "$root/build/impl-mutation/mull-out/backend_scene_tests/observed-ulimit.txt" 2>/dev/null)"
+    check "the per-mutant cap reaches the runner on the far side of distrobox" \
+          "" "$observed" "4194304" "$out"
+    ss_env="$(cat "$root/build/impl-mutation/mull-out/scenescript_tests/observed-env.txt" 2>/dev/null)"
+    check "scenescript_tests still runs headless in the box" \
+          "" "$( grep -qx 'QT_QPA_PLATFORM=offscreen' <<<"$ss_env" \
+                 && grep -qx 'DISPLAY=<unset>' <<<"$ss_env" && echo 0 || echo 1 )" 0 "$ss_env"
+fi
+
 root="$(make_qml_helper_root)"
 out="$( cd "$root" && MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 STUB_REPORT=nomutants \
         STUB_REPORT_scenescript_tests="$(report_json "$root" "src/backend_scene/qml_helper/glExtra.cpp:1:cxx_eq_to_ne")" \
@@ -1150,6 +1188,44 @@ check "the submodule's instrumented targets compile with that mull.yml as MULL_C
              && echo 0 || echo 1 )" 0 ""
 check "mutation.sh fails a submodule build whose frontend never saw the config" \
       "" "$( grep -q 'mull_frontend_config_reached' "$GATE" && echo 0 || echo 1 )" 0 ""
+
+# Mull's releases trail Fedora's clang: there was no Mull for LLVM 23 when the
+# box moved to it, so FetchMull failed and the leg measured nothing.  The
+# instrumented trees build with the newest LLVM the pinned Mull ships, which
+# Fedora installs side by side as clangNN/llvmNN.
+ldir="$(mktemp -d)"; TMPS+=("$ldir")
+mkdir -p "$ldir/with/llvm$MULL_LLVM_MAJOR/bin" "$ldir/without"
+printf '#!/bin/sh\n' > "$ldir/with/llvm$MULL_LLVM_MAJOR/bin/clang++"
+printf '#!/bin/sh\n' > "$ldir/with/llvm$MULL_LLVM_MAJOR/bin/clang"
+chmod +x "$ldir/with/llvm$MULL_LLVM_MAJOR/bin/"*
+got="$(mull_clang clang++ "$ldir/with")"
+check "the instrumented build uses the clang of the LLVM Mull ships when it is installed" \
+      "" "$( [[ "$got" == "$ldir/with/llvm$MULL_LLVM_MAJOR/bin/clang++" ]] && echo 0 || echo 1 )" 0 "$got"
+got="$(mull_clang clang "$ldir/with")"
+check "the C compiler comes from the same LLVM" \
+      "" "$( [[ "$got" == "$ldir/with/llvm$MULL_LLVM_MAJOR/bin/clang" ]] && echo 0 || echo 1 )" 0 "$got"
+got="$(mull_clang clang++ "$ldir/without")"
+check "without it the default clang is used, and FetchMull says what is missing" \
+      "" "$( [[ "$got" == "/usr/bin/clang++" ]] && echo 0 || echo 1 )" 0 "$got"
+
+tree_rc() { mull_tree_needs_configure "$1" "$2" >/dev/null 2>&1; echo $?; }
+mkdir -p "$ldir/fresh" "$ldir/same" "$ldir/other"
+printf 'CMAKE_CXX_COMPILER:FILEPATH=/usr/lib64/llvm22/bin/clang++\n' > "$ldir/same/CMakeCache.txt"
+printf 'CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/clang++\n' > "$ldir/other/CMakeCache.txt"
+check "a tree with no CMake cache is configured" \
+      "" "$(tree_rc "$ldir/fresh" /usr/lib64/llvm22/bin/clang++)" 0 ""
+check "a tree configured with the same compiler is reused" \
+      "" "$(tree_rc "$ldir/same" /usr/lib64/llvm22/bin/clang++)" 1 ""
+check "a tree configured with another compiler starts over" \
+      "" "$(tree_rc "$ldir/other" /usr/lib64/llvm22/bin/clang++)" 0 ""
+check "mutation.sh builds both trees with mull_clang" \
+      "" "$( [[ "$(grep -c 'mull_clang clang++' "$GATE")" -ge 2 ]] && echo 0 || echo 1 )" 0 ""
+check "preflight installs the clang and llvm of that LLVM into the box" \
+      "" "$( grep -qF '"clang$MULL_LLVM_MAJOR" "llvm$MULL_LLVM_MAJOR"' "$REAL_ROOT/tools/scripts/preflight.sh" \
+             && echo 0 || echo 1 )" 0 ""
+check "a box without that clang counts as under-provisioned" \
+      "" "$( grep -qF '[ -x /usr/lib64/llvm$MULL_LLVM_MAJOR/bin/clang++ ]' "$REAL_ROOT/tools/scripts/preflight.sh" \
+             && echo 0 || echo 1 )" 0 ""
 
 echo
 if [[ "$FAIL" -gt 0 ]]; then

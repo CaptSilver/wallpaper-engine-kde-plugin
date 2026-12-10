@@ -609,12 +609,13 @@ fi
 if [[ "$NEED_PARENT" == "1" ]]; then
     step "Configure + build parent tests with -DMUTATION_TESTING=ON"
     # Fresh build dir keeps coverage / mutation flag combinations from clashing.
-    if [[ ! -f "$BUILD/CMakeCache.txt" ]]; then
-        dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \
-              cmake -B $BUILD -S tests -G Ninja \
-                    -DMUTATION_TESTING=ON -DCMAKE_BUILD_TYPE=Debug" \
-            || fail "mutation configure failed (parent)"
-    fi
+    # The compiler is picked inside the box, where clang$MULL_LLVM_MAJOR lives.
+    dbox "source '$_MUT_DIR/lib/mull_frontend.sh' \
+          && cc=\$(mull_clang clang) && cxx=\$(mull_clang clang++) \
+          && if mull_tree_needs_configure $BUILD \$cxx; then rm -rf $BUILD \
+             && CC=\$cc CXX=\$cxx cmake -B $BUILD -S tests -G Ninja \
+                    -DMUTATION_TESTING=ON -DCMAKE_BUILD_TYPE=Debug; fi" \
+        || fail "mutation configure failed (parent)"
     dbox "cmake --build $BUILD -j$MULL_BUILD_JOBS" || fail "mutation build failed (parent)"
     ok "parent mutation build complete"
 fi
@@ -623,12 +624,12 @@ if [[ "$NEED_SUB" == "1" ]]; then
     SUB_BUILD=()
     for t in "${TARGETS[@]}"; do is_sub_target "$t" && SUB_BUILD+=("$t"); done
     step "Configure + build submodule (${SUB_BUILD[*]}) with -DMUTATION_TESTING=ON"
-    if [[ ! -f "$BUILD_SUB/CMakeCache.txt" ]]; then
-        dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \
-              cmake -B $BUILD_SUB -S src/backend_scene -G Ninja \
-                    -DBUILD_TESTS=ON -DMUTATION_TESTING=ON -DCMAKE_BUILD_TYPE=Debug" \
-            || fail "mutation configure failed (submodule)"
-    fi
+    dbox "source '$_MUT_DIR/lib/mull_frontend.sh' \
+          && cc=\$(mull_clang clang) && cxx=\$(mull_clang clang++) \
+          && if mull_tree_needs_configure $BUILD_SUB \$cxx; then rm -rf $BUILD_SUB \
+             && CC=\$cc CXX=\$cxx cmake -B $BUILD_SUB -S src/backend_scene -G Ninja \
+                    -DBUILD_TESTS=ON -DMUTATION_TESTING=ON -DCMAKE_BUILD_TYPE=Debug; fi" \
+        || fail "mutation configure failed (submodule)"
     dbox "cmake --build $BUILD_SUB --target ${SUB_BUILD[*]} -j$MULL_BUILD_JOBS" \
         || fail "mutation build failed (submodule)"
     ok "submodule mutation build complete"
@@ -1166,6 +1167,24 @@ note_unmeasured() {
 # second report dir, same binary) can reuse it exactly rather than drifting
 # from the primary pass over time.  <label> is appended to log lines so the
 # two passes over one target are distinguishable in output.
+# mull_runner_exec <target> <runner> <args...>
+# The instrumented test binaries link libraries that exist only in the box
+# (libmpv), so the runner, and every test it launches, runs there.  Neither an
+# rlimit nor an unset variable crosses `distrobox enter`, so the per-mutant cap,
+# MULL_CONFIG and the test environment are set on the far side.
+mull_runner_exec() {
+    local t="$1"
+    shift
+    local setup
+    setup="ulimit -v $((MULL_MUTANT_AS_MB * 1024)); export MULL_CONFIG=$(printf %q "$MULL_CONFIG")"
+    # scenescript_tests' GL tests need a real GPU and only run when opted in; it
+    # also needs headless Qt and must not reach the live desktop.
+    if [[ "$t" == "scenescript_tests" ]]; then
+        setup+="; export WEK_GPU_TESTS=1 QT_QPA_PLATFORM=offscreen; unset DISPLAY WAYLAND_DISPLAY"
+    fi
+    exec "${DBOX_PREFIX[@]}" bash -c "$setup; exec \"\$@\"" mull-runner "$@"
+}
+
 run_mull_pass() {
     local t="$1" bin="$2" target_dir="$3" cfg="$4" label="${5:-}"
     mkdir -p "$target_dir"
@@ -1186,15 +1205,7 @@ run_mull_pass() {
         # otherwise attaches GDB to every "failing" mutant for post-mortem (which
         # for our purposes is most of them, since killed mutants ARE the success
         # case).  Cuts per-mutant overhead by ~5x.
-        if ! ( ulimit -v $((MULL_MUTANT_AS_MB * 1024))
-               # scenescript_tests' GL tests need a real GPU and only run when
-               # opted in; it also needs headless Qt and must not reach the
-               # live desktop.
-               if [[ "$t" == "scenescript_tests" ]]; then
-                   export WEK_GPU_TESTS=1 QT_QPA_PLATFORM=offscreen
-                   unset DISPLAY WAYLAND_DISPLAY
-               fi
-               exec "$RUNNER" --workers "$MULL_WORKERS" \
+        if ! ( mull_runner_exec "$t" "$RUNNER" --workers "$MULL_WORKERS" \
                        --timeout "$MULL_TIMEOUT_MS" \
                        --minimum-timeout "$MULL_MIN_TIMEOUT_MS" \
                        --no-output \
@@ -1265,8 +1276,7 @@ run_mull_pass() {
         # in this project's build environments; it exists for a Mull that predates
         # Elements support.
         out="$target_dir/ide.log"
-        ( ulimit -v $((MULL_MUTANT_AS_MB * 1024))
-          exec "$RUNNER" --workers "$MULL_WORKERS" \
+        ( mull_runner_exec "$t" "$RUNNER" --workers "$MULL_WORKERS" \
                   --timeout "$MULL_TIMEOUT_MS" \
                   --minimum-timeout "$MULL_MIN_TIMEOUT_MS" \
                   --reporters IDE "$bin" ) 2>&1 | tee "$out" | tail -8 || true

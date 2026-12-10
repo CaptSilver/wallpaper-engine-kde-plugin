@@ -90,6 +90,7 @@ source "$_PF_DIR/lib/coverage_gate.sh"
 source "$_PF_DIR/lib/fuzz_corpus_budget.sh"
 source "$_PF_DIR/lib/gate_marker.sh"
 source "$_PF_DIR/lib/mutation_rc.sh"
+source "$_PF_DIR/lib/mull_frontend.sh"
 
 # Resolve to the parent repo's working tree even when invoked from inside the
 # `src/backend_scene` submodule.  Plain --show-toplevel would land us in the
@@ -152,6 +153,9 @@ DEPS_FEDORA=(
     # Without it a freshly created box dies at the first static library with
     # "llvm-ar: No such file or directory" (exit 127).
     clang clang-tools-extra llvm cmake extra-cmake-modules ninja-build pkgconf-pkg-config git nodejs gdb
+    # The LLVM the pinned Mull ships (MULL_LLVM_MAJOR in lib/mull_frontend.sh):
+    # Mull trails Fedora's clang, so the mutation leg builds with this one.
+    "clang$MULL_LLVM_MAJOR" "llvm$MULL_LLVM_MAJOR"
 
     # Vulkan (headers + loader devel for cmake's FindVulkan, validation + tools for debug)
     vulkan-headers vulkan-loader-devel vulkan-validation-layers vulkan-tools
@@ -235,7 +239,7 @@ container_exists() {
 # the gate against a half-provisioned box.
 deps_present() {
     distrobox enter "$CONTAINER_NAME" -- bash -lc \
-        'command -v clang-format >/dev/null && command -v node >/dev/null && command -v dbus-run-session >/dev/null' \
+        "command -v clang-format >/dev/null && command -v node >/dev/null && command -v dbus-run-session >/dev/null && [ -x /usr/lib64/llvm$MULL_LLVM_MAJOR/bin/clang++ ]" \
         >/dev/null 2>&1
 }
 

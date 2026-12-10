@@ -1,4 +1,4 @@
-import QtQuick 2.5
+import QtQuick
 import QtWebEngine 1.10
 import QtWebChannel 1.10
 import com.github.captsilver.wallpaperEngineKde 1.2

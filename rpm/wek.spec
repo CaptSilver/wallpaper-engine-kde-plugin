@@ -1,5 +1,5 @@
 Name:    wallpaper-engine-kde-plugin-qt6
-Version: 1.5
+Version: 1.5.1
 Release: 1%{?dist}
 Summary: A KDE wallpaper plugin integrating Wallpaper Engine (Plasma 6)
 
@@ -225,6 +225,64 @@ ctest --test-dir _build/tests \
 %{_datadir}/knotifications6/wek.notifyrc
 
 %changelog
+* Thu Dec 10 2026 packager - 1.5.1-1
+- Web wallpapers load again on Qt 6.8 (Debian 13): QtWebView.qml's versioned
+  QtQuick 2.5 import hid Binding.restoreMode, so every web wallpaper failed
+  before the web view started.
+- Pause: the default mode now pauses behind maximized and fullscreen windows,
+  including borderless game windows that cover the screen; pause-mode changes
+  apply at once; VT switches pause the renderer; screen-lock state is resynced
+  at startup and when the locker restarts; Show Desktop keeps the wallpaper
+  playing; a user Pause survives a plasmashell restart.
+- D-Bus control and global shortcuts reach the wallpaper on every screen; new
+  IsPaused getter; global shortcuts are registered only in plasmashell; optional
+  log of which window caused a pause.
+- Scene rendering: bloom spread follows the output resolution, HDR bloom's soft
+  knee uses the scene's feather setting, and scripted bloom strength and
+  threshold take effect; effects bound to user properties or scripts toggle live
+  without a reload; keyframed effect constants animate; user-property changes
+  reach model and particle shaders.
+- Scene rendering fixes for The Gaze of Signalis (texture variants, fullscreen
+  layers, screen-blend glows), Ender Gengar's eyes, the night side of
+  normal-mapped models drawn at small scale (Real-Time Earth), Game of Life's
+  render graph cycle, self-referencing compose layers, toon and normal-map
+  shading, Shine and god-ray colours, puppet layers dimmed twice, translucent
+  materials writing depth, stale cached effect passes, and models or lights
+  authored as hidden still drawing.
+- Media and audio: system audio capture is on by default; Now Playing album art
+  via $mediaThumbnail; media events reach text and colour scripts and the
+  current track is replayed when scripts start; album art no longer vanishes
+  after a track change; browser media prefers plasma-browser-integration's
+  player; script timers act on the layer that scheduled them; audio no longer
+  garbles when the output device reopens at a different rate or channel count.
+- Video: hardware decoding picks the right GPU on Intel+NVIDIA laptops; video
+  textures pause with the wallpaper; the GL sync object libmpv 0.40-0.41 leaked
+  per frame is fixed for video wallpapers and scene video textures (about 2 GiB
+  an hour with three video wallpapers on NVIDIA); switching away from a video no
+  longer freezes plasmashell; opt-in power-saving setting (mpv fast profile).
+- Wallpaper switching: the previous wallpaper stays up until the new one draws
+  its first frame, then fades out, keeping its own settings; the old scene is
+  torn down off Qt's render thread, so switching no longer stalls plasmashell's
+  panels.
+- Performance: textures decoded on a worker pool, preprocessed shaders cached,
+  render targets created on demand and released when unused, GPU memory freed on
+  reload and switch, pipeline layouts no longer pile up, silent scenes release
+  the audio output so the audio codec can power down.
+- Stability: Qt 6.11 and 6.12 crashes on the settings page (animated previews,
+  pending promises, moc), plugin unloaded while its threads ran, Bluetooth
+  headset or default-sink change crash (#42), audio crash and hang on scene
+  teardown, a few-second GPU stall no longer rebuilds the renderer, no crash
+  without a Vulkan loader, Vulkan to GL frame hand-off synchronized.
+- Settings: the properties panel hides rows whose condition is false, drops
+  Wallpaper Engine's U+3164 indent filler and greys out properties the wallpaper
+  never reads; Verbose logging switch; notification and shortcut strings
+  translatable; file:// paths accepted; stale compiled QML purged after
+  upgrades.
+- Logging: renderer info lines are off unless WEKDE_LOG_INFO=1 is set, and log
+  lines no longer interleave between threads.
+- Packaging: the KWindowSystem QML module is now a runtime dependency; license
+  manifests attribute the vendored qwebchannel.js.
+
 * Sat Sep 19 2026 packager - 1.5-1
 - Scene rendering: 32-bit model indices, model-parented layer placement, puppet
   rest poses and solid-layer colors, card winding, normal transforms, equirect

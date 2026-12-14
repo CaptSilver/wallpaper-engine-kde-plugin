@@ -1,6 +1,6 @@
 // Test stub — see tests/qml/_stubs/README.md for contract.
 // Real source: Qt 6 QtWebEngine docs (type-import placeholder)
-// Last contract review: 2026-05-27
+// Last contract review: 2026-12-12
 
 // Stub — Chromium isn't going to live in qmltestrunner. Production code
 // (backend/QtWebView.qml) creates this and listens for loadingChanged etc.
@@ -57,15 +57,27 @@ Item {
         if (callback) callback({ url: "" });
     }
 
+    // Records every inserted script so tests can assert what was registered.
+    property var _insertedScripts: []
     property var userScripts: ({
-        insert: function(scripts) {},
+        insert: function(scripts) {
+            for (var i = 0; i < scripts.length; i++)
+                _insertedScripts.push(scripts[i]);
+        },
         clear:  function() {},
     })
 
     property int lifecycleState: WebEngineView.Active
     property bool activeFocusOnPress: true
 
-    function loadHtml(html, baseUrl) {}
+    property int    loadHtmlCount: 0
+    property string lastLoadHtml: ""
+    property string lastLoadHtmlBaseUrl: ""
+    function loadHtml(html, baseUrl) {
+        loadHtmlCount += 1;
+        lastLoadHtml = html;
+        lastLoadHtmlBaseUrl = String(baseUrl);
+    }
     function reload()                {}
     function stop()                  {}
     function runJavaScript(code, cb) { if (cb) cb(undefined); }

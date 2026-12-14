@@ -27,6 +27,11 @@ public:
     Q_INVOKABLE QByteArray readFile(const QString& path);
     Q_INVOKABLE QString    qwebChannelSource();
     Q_INVOKABLE QString    patchedHtml(const QString& path);
+    // True when `html` can go through WebEngineView.loadHtml(): it becomes a
+    // percent-encoded data: URL that Chromium refuses past 2 MiB.
+    Q_INVOKABLE bool fitsDataUrl(const QString& html) const;
+    // The page-side shim patchedHtml() embeds, for registering as a user script.
+    Q_INVOKABLE QString pageShimSource() const;
 
     // Caller-side allowlist for paths readFile() will accept. QML registers
     // the configured Steam library + the cache + any extra roots (video

@@ -14,10 +14,14 @@ QtObject {
     property string lastBaseDir: ""
     property int    installOnCount: 0
     property var    lastInstalledProfile: null
+    // Optional test hook run on every setWallpaperBaseDir call, so a test can
+    // sample other state at that moment and assert call ordering.
+    property var    onSetBaseDir: null
     function setWallpaperBaseDir(dir) {
         baseDir = dir === undefined || dir === null ? "" : String(dir);
         setBaseDirCount += 1;
         lastBaseDir = baseDir;
+        if (onSetBaseDir) onSetBaseDir(baseDir);
     }
     // Production calls this from the WebEngineProfile's Component.onCompleted to
     // install the C++ interceptor (the real WebEngineProfile has no QML

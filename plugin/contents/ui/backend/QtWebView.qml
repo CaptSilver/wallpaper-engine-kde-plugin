@@ -28,6 +28,12 @@ Item {
     property string workshopId: ""
     property var readfile
     property var patchedHtml
+    // Answers whether an HTML string still fits the data: URL that
+    // WebEngineView.loadHtml() builds (see FileHelper::fitsDataUrl).
+    property var htmlFitsDataUrl
+    // Page-side shim, registered as a DocumentCreation user script so a page
+    // loaded by file URL gets it too.
+    property string pageShimJs: ""
     property string qwebChannelJs: ""
     // Injected by main.qml at load time; tests may override directly on
     // the QtWebView. permissionHandler.handle() reads webItem.pyext.
@@ -98,9 +104,17 @@ Item {
 
         // Read HTML and inject History API patch before Angular/etc scripts
         var html = webItem.patchedHtml(filePath);
-        if (html && html.length > 0) {
+        if (html && html.length > 0 && webItem.htmlFitsDataUrl(html)) {
             console.log("[WEK] loadHtml baseUrl=" + baseUrl + " htmlLen=" + html.length);
             web.loadHtml(html, baseUrl);
+        } else if (html && html.length > 0) {
+            // loadHtml hands the page to Chromium as a percent-encoded data:
+            // URL and Chromium refuses anything over 2 MiB, aborting the load
+            // with an empty error string. Load the file itself instead; the
+            // page shim reaches it as a user script (see onCompleted).
+            console.log("[WEK] page too big for a data URL (htmlLen=" + html.length
+                        + "), loading file url=" + fileUrl);
+            web.url = webItem.source;
         } else {
             // Fallback: load URL directly (non-HTML wallpapers, read errors)
             console.log("[WEK] fallback direct url=" + fileUrl);
@@ -459,13 +473,21 @@ Item {
             else
                 console.log("[WEK] qwebchannel source loaded (" + webItem.qwebChannelJs.length + " chars)");
 
-            // Single Deferred script: Audio listener + QWebChannel + channel init
-            // DocumentCreation injection doesn't work for dynamically inserted
-            // sourceCode scripts on this Qt build, so everything goes in Deferred.
+            // The channel init script is Deferred; the page shim is the one
+            // script that has to run early, at DocumentCreation, so the history
+            // wrappers exist before the page's own scripts. A page loaded by
+            // file URL has no inline copy of it.
             userScripts.insert([
                 {
                     worldId: WebEngineScript.MainWorld,
+                    injectionPoint: WebEngineScript.DocumentCreation,
+                    name: "WallpaperEnginePageShim",
+                    sourceCode: webItem.pageShimJs
+                },
+                {
+                    worldId: WebEngineScript.MainWorld,
                     injectionPoint: WebEngineScript.Deferred,
+                    // Audio listener + QWebChannel + channel init.
                     name: "WallpaperEngineInit",
                     sourceCode: `
                         // Audio listener registration (available for wallpapers that

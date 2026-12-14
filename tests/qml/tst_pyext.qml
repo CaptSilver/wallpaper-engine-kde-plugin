@@ -43,6 +43,14 @@ TestCase {
         compare(typeof pyext.patchedHtml("/foo"), "string");
     }
 
+    function test_htmlFitsDataUrlReturnsBool() {
+        compare(typeof pyext.htmlFitsDataUrl("x"), "boolean");
+    }
+
+    function test_pageShimSourceReturnsString() {
+        compare(typeof pyext.pageShimSource(), "string");
+    }
+
     function test_readfileReturnsPromise() {
         let observed = null;
         const p = pyext.readfile("/x");

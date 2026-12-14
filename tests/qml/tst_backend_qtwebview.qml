@@ -29,6 +29,8 @@ TestCase {
     // loadWallpaper() and the webobj onLoadedChanged handler. Recording
     // here is test-local (no stub modification) and lets us assert the
     // forwarded call paths without relying on Chromium-internal observables.
+    // Answer the (stub) data-URL budget check; flip to false for an oversize page.
+    property bool   fitsAnswer: true
     property int    patchedHtmlCount: 0
     property var    lastPatchedHtmlArg: undefined
     property int    readfileCount: 0
@@ -72,6 +74,8 @@ TestCase {
             lastPatchedHtmlArg = p;
             return "<html><body>stub</body></html>";
         }
+        htmlFitsDataUrl: function(h) { return fitsAnswer; }
+        pageShimJs: "<<shim-stub>>"
         qwebChannelJs: "<<qwebchannel-js-stub-content>>".repeat(20);
     }
 
@@ -83,6 +87,11 @@ TestCase {
     // and this needs one that genuinely never gets one at construction.
     Component { id: freshWebComp; Backend.QtWebView {} }
 
+    // Tests flip fitsAnswer; restore it even when a compare aborts the body.
+    function cleanup() {
+        fitsAnswer = true;
+    }
+
     function test_loadWallpaper_callsPatchedHtmlEvenWhenScriptsNotReady() {
         // loadWallpaper() unconditionally invokes patchedHtml(filePath)
         // (QtWebView.qml:32) regardless of web._scriptsReady — that gate
@@ -93,6 +102,66 @@ TestCase {
         web.loadWallpaper();
         compare(patchedHtmlCount, n + 1);
         verify(typeof lastPatchedHtmlArg === "string");
+    }
+
+    function test_loadWallpaper_pageTooBigForDataUrl_loadsFileUrl() {
+        // loadHtml goes through a data: URL Chromium caps at 2 MiB and fails
+        // without an error string; an oversize page has to load by file URL.
+        const wev = _findWebEngineView();
+        verify(wev !== null);
+        fitsAnswer = false;
+        const n = wev.loadHtmlCount;
+        web.source = "file:///tmp/oversize_wallpaper/index.html";
+        compare(wev.loadHtmlCount, n);
+        compare(String(wev.url), "file:///tmp/oversize_wallpaper/index.html");
+    }
+
+    function test_loadWallpaper_pageFitsDataUrl_usesLoadHtml() {
+        const wev = _findWebEngineView();
+        verify(wev !== null);
+        fitsAnswer = true;
+        const n = wev.loadHtmlCount;
+        web.source = "file:///tmp/small_wallpaper/index.html";
+        compare(wev.loadHtmlCount, n + 1);
+        compare(wev.lastLoadHtmlBaseUrl, "file:///tmp/small_wallpaper/");
+    }
+
+    function test_loadWallpaper_oversizePage_stillSetsBaseDirFirst() {
+        background.workshopid = "oversize-basedir";
+        const profiles = _findProfileRegistry();
+        verify(profiles !== null);
+        const it = profiles.interceptorFor(web.workshopId);
+        const wev = _findWebEngineView();
+        verify(wev !== null);
+        fitsAnswer = false;
+        // Sample the view's url the moment the base dir is set: the page must
+        // not have been pointed at the new file yet, or its first requests
+        // would run before the file:// scope exists.
+        let urlAtBaseDir = null;
+        it.onSetBaseDir = function() { urlAtBaseDir = String(wev.url); };
+        const n = it.setBaseDirCount;
+        web.source = "file:///tmp/oversize-basedir/index.html";
+        compare(it.setBaseDirCount, n + 1);
+        verify(it.lastBaseDir.indexOf("/tmp/oversize-basedir") !== -1);
+        verify(urlAtBaseDir !== null);
+        verify(urlAtBaseDir !== "file:///tmp/oversize-basedir/index.html",
+               "base dir must be set before the url is written");
+        compare(String(wev.url), "file:///tmp/oversize-basedir/index.html");
+        it.onSetBaseDir = null;
+    }
+
+    function test_pageShim_registeredAtDocumentCreation() {
+        // A directly loaded page has no inline copy of the shim, and the
+        // history wrappers must exist before the page's own scripts.
+        const wev = _findWebEngineView();
+        verify(wev !== null);
+        let shim = null;
+        for (const sc of wev._insertedScripts)
+            if (sc.name === "WallpaperEnginePageShim") shim = sc;
+        verify(shim !== null, "page shim script must be registered");
+        compare(shim.injectionPoint, WebEngineScript.DocumentCreation);
+        compare(shim.worldId, WebEngineScript.MainWorld);
+        compare(shim.sourceCode, "<<shim-stub>>");
     }
 
     function test_play_pause_togglePausedFlag() {

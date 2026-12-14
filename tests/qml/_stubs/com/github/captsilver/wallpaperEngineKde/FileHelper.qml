@@ -1,6 +1,6 @@
 // Test stub — see tests/qml/_stubs/README.md for contract.
 // Real source: src/FileHelper.hpp + src/FileHelper.cpp
-// Last contract review: 2026-10-12
+// Last contract review: 2026-12-12
 
 // Test stub for the C++ FileHelper QML type. Methods return canned values
 // or empty objects so production code can run through happy paths in tests.
@@ -52,6 +52,8 @@ QtObject {
     function readFile(path)              { readFileCount += 1; lastReadFilePath = path; return _readReturns; }
     function patchedHtml(path)           { patchedHtmlCount += 1; lastPatchedHtmlPath = path; return _patchedHtmlReturns; }
     function qwebChannelSource()         { return ""; }
+    function fitsDataUrl(html)           { return true; }
+    function pageShimSource()            { return ""; }
     function getDirSize(path, depth)     { getDirSizeCount += 1; return 0; }
     function getFolderList(path, opt)    { getFolderListCount += 1; return []; }
     function readWallpaperConfig(id)     {

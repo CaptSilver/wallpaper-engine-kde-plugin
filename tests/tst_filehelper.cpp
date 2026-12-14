@@ -31,6 +31,7 @@
 
 #include "CachePaths.hpp"
 #include "FileHelper.hpp"
+#include "WebPageShim.h"
 #include "TestSandbox.h"
 
 using namespace wekde;
@@ -1516,6 +1517,90 @@ private slots:
         // Legacy '[WEK] ERROR:' / '[WEK] REJECTION:' tags are gone.
         QVERIFY(! result.contains("'[WEK] ERROR:'"));
         QVERIFY(! result.contains("'[WEK] REJECTION:'"));
+    }
+
+    // ── data-URL budget + page shim ──────────────────────────────────────────
+    // QtWebEngine loads loadHtml() content as a percent-encoded data: URL and
+    // refuses it past 2 MiB, so the predicate has to count encoded bytes.
+    void fitsDataUrl_smallPage_true() {
+        FileHelper helper;
+        QVERIFY(helper.fitsDataUrl(QStringLiteral("<html><body>x</body></html>")));
+        QVERIFY(wekde::fitsDataUrl(QByteArrayView("<html></html>")));
+    }
+
+    void fitsDataUrl_countsPercentEncodedBytes_notChars() {
+        FileHelper helper;
+        // 0.8 MiB raw, but every '<' becomes %3C: 2.4 MiB on the wire.
+        QVERIFY(! helper.fitsDataUrl(QString(800000, QLatin1Char('<'))));
+        QVERIFY(helper.fitsDataUrl(QString(800000, QLatin1Char('a'))));
+    }
+
+    void fitsDataUrl_nonAsciiCountsUtf8Bytes() {
+        FileHelper helper;
+        // U+00E9 is two UTF-8 bytes, six characters once percent-encoded.
+        QVERIFY(helper.fitsDataUrl(QString(300000, QChar(0x00E9))));
+        QVERIFY(! helper.fitsDataUrl(QString(400000, QChar(0x00E9))));
+    }
+
+    void fitsDataUrl_boundary() {
+        const qsizetype room = wekde::kDataUrlBudget - wekde::kDataUrlPrefix.size();
+        QVERIFY(room > 0);
+        const QByteArray atBudget(room, 'a');
+        const QByteArray overBudget(room + 1, 'a');
+        QVERIFY(wekde::fitsDataUrl(atBudget));
+        QVERIFY(! wekde::fitsDataUrl(overBudget));
+    }
+
+    // Every byte QByteArray::toPercentEncoding leaves alone must count as one:
+    // the range ends and the four singletons. A byte wrongly counted as three
+    // would make the predicate reject pages that fit; counting too few would
+    // accept pages the loader then refuses with no error.
+    void fitsDataUrl_plainCharacterSetCountsAsOneByte() {
+        const qsizetype  room = wekde::kDataUrlBudget - wekde::kDataUrlPrefix.size();
+        const QByteArray cycle("AZaz09-._~m5");
+        QByteArray       page;
+        page.reserve(room);
+        while (page.size() < room) page.append(cycle.at(page.size() % cycle.size()));
+        QCOMPARE(page.size(), room);
+        QVERIFY(wekde::fitsDataUrl(page));
+        page.append('a');
+        QVERIFY(! wekde::fitsDataUrl(page));
+    }
+
+    // The ASCII neighbours of each plain range, the URL-significant characters
+    // real HTML is full of, and DEL all get encoded to three bytes.
+    void fitsDataUrl_nonPlainAsciiCountsAsThreeBytes() {
+        const qsizetype  room = wekde::kDataUrlBudget - wekde::kDataUrlPrefix.size();
+        const qsizetype  n    = room / 3;
+        const QByteArray nonPlain("@[`{/:,+!*= \"<>#%&'()?;\x7f");
+        for (const char ch : nonPlain) {
+            const QByteArray label = QByteArray::number(static_cast<int>(ch));
+            QVERIFY2(wekde::fitsDataUrl(QByteArray(n, ch)), label.constData());
+            QVERIFY2(! wekde::fitsDataUrl(QByteArray(n + 1, ch)), label.constData());
+        }
+    }
+
+    void pageShimSource_wrapsHistoryAndLogsErrors() {
+        FileHelper    helper;
+        const QString js = helper.pageShimSource();
+        QVERIFY(js.contains("history.replaceState"));
+        QVERIFY(js.contains("history.pushState"));
+        QVERIFY(js.contains("SecurityError"));
+        QVERIFY(js.contains("[WEK-page UNCAUGHT]"));
+        QVERIFY(js.contains("[WEK-page UNHANDLED-PROMISE]"));
+        QVERIFY(! js.contains("<script"));
+    }
+
+    void patchedHtml_embedsPageShimSource() {
+        QString path = m_tmp.filePath("embedshim.html");
+        QFile   f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("<html><head></head><body></body></html>");
+        f.close();
+
+        FileHelper    helper;
+        const QString result = helper.patchedHtml(path);
+        QVERIFY(result.contains("<head><script>" + helper.pageShimSource() + "</script>"));
     }
 
     // ── Item 16: adversarial patchedHtml head injection ───────────────────────

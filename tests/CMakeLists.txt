@@ -548,6 +548,34 @@ else()
     message(STATUS "Qt6Gui / Qt6Qml / Qt6WebEngineCore / Qt6WebEngineQuick not found — skipping tst_webprofileregistry")
 endif()
 
+# ── Oversize web-wallpaper load (real Chromium) ───────────────────────────────
+# loadHtml() goes through a data: URL Chromium caps at 2 MiB; pages over that
+# load by file URL with the page shim as a DocumentCreation user script. Same
+# harness shape (custom main, flags, env) as tst_webprofileregistry above.
+if(Qt6Gui_FOUND AND Qt6Qml_FOUND AND Qt6WebEngineCore_FOUND AND Qt6WebEngineQuick_FOUND)
+    add_executable(tst_webpageload
+        tst_webpageload.cpp
+        ${WEKDE_SRC_DIR}/WebProfileRegistry.cpp
+        ${WEKDE_SRC_DIR}/WebUrlInterceptor.cpp
+    )
+    target_include_directories(tst_webpageload PRIVATE ${WEKDE_SRC_DIR})
+    target_link_libraries(tst_webpageload PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Test Qt6::WebEngineCore Qt6::WebEngineQuick)
+    if(MUTATION_TESTING)
+        target_compile_options(tst_webpageload PRIVATE
+            -fpass-plugin=${MULL_PLUGIN_PATH}
+            -g -grecord-command-line)
+    endif()
+    if(COVERAGE)
+        target_compile_options(tst_webpageload PRIVATE ${_cov_compile_flags})
+        target_link_options(tst_webpageload PRIVATE ${_cov_link_flags})
+    endif()
+    add_test(NAME tst_webpageload COMMAND tst_webpageload -v2)
+    set_tests_properties(tst_webpageload PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox --disable-gpu;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1:print_stacktrace=1"
+        TIMEOUT 120)
+endif()
+
 # ── ActivityHelper unit tests ─────────────────────────────────────────────────
 # Per-Activity KConfig sub-group routing with [General] fallback.  The helper
 # is read/write-tested through an injected config-file path so each case runs
@@ -1047,7 +1075,7 @@ set(_wek_all_test_targets
     tst_thumbnail_grabber tst_webaudio tst_activityhelper
     tst_playlist_manager tst_main_integration tst_fakewallpaper_ownership tst_ttyswitchmonitor
     tst_safewallpaperbridge tst_safewallpaperbridgecontroller tst_weburlinterceptor
-    tst_webprofileregistry tst_qmlcachepurge tst_guithreadonce tst_wallpaperhost
+    tst_webprofileregistry tst_webpageload tst_qmlcachepurge tst_guithreadonce tst_wallpaperhost
     tst_screensavermonitor
     tst_wekcontrol tst_wekshortcuts tst_weknotifier tst_wekdiagnostics)
 

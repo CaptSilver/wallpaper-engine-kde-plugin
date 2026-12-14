@@ -54,6 +54,14 @@ Item {
         return fileHelper.patchedHtml(path);
     }
 
+    function htmlFitsDataUrl(html) {
+        return fileHelper.fitsDataUrl(html);
+    }
+
+    function pageShimSource() {
+        return fileHelper.pageShimSource();
+    }
+
     function readfile(path) {
         // Async: fileHelper.requestReadFile dispatches to the per-instance
         // QThreadPool and resolves via onFileReadReady. Coalescing: multiple

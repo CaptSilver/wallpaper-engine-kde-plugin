@@ -772,7 +772,7 @@ Rectangle {
                 // tracking background.workshopid and follow it straight to
                 // the NEW wallpaper's profile during that window, instead
                 // of quietly finishing its own teardown.
-                properties = {readfile: pyext.readfile, qwebChannelJs: pyext.qwebChannelSource(), patchedHtml: pyext.patchedHtml, pyext: pyext, workshopId: wallpaper.configuration.WallpaperWorkShopId};
+                properties = {readfile: pyext.readfile, qwebChannelJs: pyext.qwebChannelSource(), patchedHtml: pyext.patchedHtml, htmlFitsDataUrl: pyext.htmlFitsDataUrl, pageShimJs: pyext.pageShimSource(), pyext: pyext, workshopId: wallpaper.configuration.WallpaperWorkShopId};
                 break;
             case 'scene':
                 if(background.hasLib) {

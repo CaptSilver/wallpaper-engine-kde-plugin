@@ -1,5 +1,6 @@
 #include "FileHelper.hpp"
 #include "CachePaths.hpp"
+#include "WebPageShim.h"
 #include <QFile>
 #include <QDir>
 #include <QDirIterator>
@@ -268,37 +269,9 @@ QString FileHelper::patchedHtml(const QString& path) {
 
     QString html = QString::fromUtf8(*bytes);
 
-    // Inject a script that patches History API to suppress SecurityError
-    // on file:// URLs.  Must run before any other scripts (e.g. Angular).
-    static const QString patch =
-        QStringLiteral("<script>"
-                       "(function(){"
-                       // Page-side error handlers — routed through console.error so the
-                       // QML onJavaScriptConsoleMessage handler picks them up at level 2,
-                       // and prefixed [WEK-page UNCAUGHT/UNHANDLED-PROMISE/STACK] so the
-                       // `journalctl /usr/bin/plasmashell -f | grep WEK-page` workflow
-                       // catches them in one filter.
-                       "window.addEventListener('error',function(e){"
-                       "var src=(e.filename||'<inline>')+':'+(e.lineno||0)+':'+(e.colno||0);"
-                       "console.error('[WEK-page UNCAUGHT] '+src+' '+(e.message||e.error));"
-                       "if(e.error&&e.error.stack)console.error('[WEK-page STACK] '+e.error.stack);"
-                       "});"
-                       "window.addEventListener('unhandledrejection',function(e){"
-                       "var r=e.reason&&(e.reason.stack||e.reason.message||e.reason);"
-                       "console.error('[WEK-page UNHANDLED-PROMISE] '+r);"
-                       "});"
-                       // Patch History API to suppress SecurityError on file:// URLs
-                       "var oR=history.replaceState,oP=history.pushState;"
-                       "history.replaceState=function(){"
-                       "try{return oR.apply(this,arguments)}"
-                       "catch(e){if(e.name!=='SecurityError')throw e}"
-                       "};"
-                       "history.pushState=function(){"
-                       "try{return oP.apply(this,arguments)}"
-                       "catch(e){if(e.name!=='SecurityError')throw e}"
-                       "}"
-                       "})();"
-                       "</script>");
+    // The shim must run before any other script (e.g. Angular); see pageShimSource().
+    const QString patch =
+        QStringLiteral("<script>") + pageShimSource() + QStringLiteral("</script>");
 
     // Insert after the real <head ...> tag so the shim runs before any other
     // scripts. Attribute-tolerant + comment-aware (untrusted third-party web
@@ -319,6 +292,12 @@ QString FileHelper::patchedHtml(const QString& path) {
 
     return html;
 }
+
+bool FileHelper::fitsDataUrl(const QString& html) const {
+    return wekde::fitsDataUrl(html.toUtf8());
+}
+
+QString FileHelper::pageShimSource() const { return wekde::pageShimSource(); }
 
 qint64 FileHelper::getDirSize(const QString& path, int depth) {
     // depth <= 0  => unlimited recursion (historical sentinel; see FileHelper.hpp).

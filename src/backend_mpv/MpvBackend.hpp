@@ -69,6 +69,36 @@ struct RenderInitOutcome {
 // same way every time.
 RenderInitOutcome classifyRenderInit(int create_result, bool already_reported);
 
+// Decides whether MpvRender::render() has anything to draw. Two things make
+// the framebuffer's contents wrong: mpv has a new frame, or Qt replaced the
+// framebuffer (item resize, DPR change) and the new one has never been
+// painted. mpv only reports the first, and a paused player stops reporting
+// altogether, so the second has to be tracked here or a paused wallpaper
+// shows whatever the driver allocated until playback resumes.
+// MpvRender needs a GL context and the scene graph's render thread, so the
+// decision lives out here where it can be exercised.
+class RedrawGate {
+public:
+    // mpv's update callback; any thread.
+    void requestFrame() noexcept { m_frame.store(true); }
+    // True while mpv has a frame the renderer has not drawn yet.
+    bool framePending() const noexcept { return m_frame.load(); }
+    // Render thread: the framebuffer was replaced.
+    void targetReplaced() noexcept { m_target_stale = true; }
+    // Render thread. Without a render context nothing can be drawn, and the
+    // request is kept for the context that may still come up.
+    bool takeRedraw(bool have_context) noexcept {
+        if (! have_context) return false;
+        const bool frame = m_frame.exchange(false);
+        const bool stale = std::exchange(m_target_stale, false);
+        return frame || stale;
+    }
+
+private:
+    std::atomic<bool> m_frame { false };
+    bool              m_target_stale { false }; // render thread only
+};
+
 class MpvRender;
 
 class MpvObject : public QQuickFramebufferObject {
@@ -217,7 +247,7 @@ private:
     std::shared_ptr<MpvHandle> m_shared_mpv { nullptr };
     // Written on the GUI thread (setSource) and read+written on the Qt Quick
     // render thread (checkAndEmitFirstFrame, via MpvRender::synchronize), so it
-    // must be atomic.  Mirrors the sibling MpvRender::m_dirty atomic style.
+    // must be atomic.  Same atomic style as RedrawGate::m_frame.
     std::atomic<bool> m_first_frame { true };
 };
 } // namespace mpv

@@ -478,8 +478,8 @@ public:
         m_mpv_context = nullptr;
     }
 
-    bool Dirty() const { return m_dirty.load(); }
-    bool setDirty(bool v) { return m_dirty.exchange(v); };
+    bool framePending() const { return m_redraw.framePending(); }
+    void requestFrame() { m_redraw.requestFrame(); }
 
 signals:
     void mpvRedraw();
@@ -507,10 +507,12 @@ public slots:
     }
 
     /*
-     * This function is called when a new FBO is needed.
-     * This happens on the initial frame.
+     * Qt calls this for the first frame and again on every item resize and DPR
+     * change. The new framebuffer is unpainted, and a paused mpv will not ask
+     * for a redraw, so note it for render().
      */
     QOpenGLFramebufferObject* createFramebufferObject(const QSize& size) override {
+        m_redraw.targetReplaced();
         return QQuickFramebufferObject::Renderer::createFramebufferObject(size);
     }
 
@@ -542,7 +544,7 @@ public slots:
             }
         }
 
-        if (Dirty()) {
+        if (framePending()) {
             mpv_obj->checkAndEmitFirstFrame();
         }
 #if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
@@ -553,7 +555,7 @@ public slots:
     }
 
     void render() override {
-        if (setDirty(false)) {
+        if (m_redraw.takeRedraw(m_mpv_context != nullptr)) {
             QOpenGLFramebufferObject* fbo = framebufferObject();
             renderFrame(fbo);
 #if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
@@ -580,7 +582,7 @@ private:
     // same way every time.
     bool m_init_failure_reported { false };
 
-    std::atomic<bool> m_dirty { false };
+    RedrawGate m_redraw;
 };
 
 } // namespace mpv
@@ -589,7 +591,7 @@ namespace
 {
 void on_mpv_redraw(void* ctx) {
     auto* mpv = static_cast<mpv::MpvRender*>(ctx);
-    mpv->setDirty(true);
+    mpv->requestFrame();
     Q_EMIT mpv->mpvRedraw();
 }
 } // namespace
@@ -705,7 +707,7 @@ void MpvObject::checkAndEmitFirstFrame() {
     // m_first_frame starts true; setSource flips it false on a successful
     // loadfile; the first render tick flips it back true and emits exactly
     // once.  exchange() makes the test-and-flip atomic so a self-racing
-    // synchronize() can never emit twice (mirrors MpvRender::m_dirty.exchange).
+    // synchronize() can never emit twice (same exchange as RedrawGate::takeRedraw).
     if (! m_first_frame.exchange(true)) {
         Q_EMIT firstFrame();
     }

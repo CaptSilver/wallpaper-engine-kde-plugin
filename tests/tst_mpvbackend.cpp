@@ -11,7 +11,8 @@
 // MpvHandle::beginShutdown() — and the two halves of the render-context
 // bring-up that were deliberately pulled out of the renderer: classifyRenderInit
 // (what to do with mpv_render_context_create's return code) and
-// MpvObject::onRenderInitFailed (where that lands for QML).
+// MpvObject::onRenderInitFailed (where that lands for QML) — and RedrawGate, the
+// decision whether render() has anything to draw.
 //
 // Run under QT_QPA_PLATFORM=offscreen so QGuiApplication can attach without
 // a display.
@@ -107,6 +108,17 @@ private slots:
     void classifyRenderInit_failure_carriesMpvReason();
     void classifyRenderInit_repeatedFailure_reportsOnce();
     void classifyRenderInit_unknownCode_stillCarriesReason();
+
+    // Whether render() repaints. A replaced framebuffer (resize, DPR change)
+    // is unpainted and a paused mpv never asks for a redraw.
+    void redrawGate_idle_drawsNothing();
+    void redrawGate_mpvFrame_drawsOnce();
+    void redrawGate_replacedTarget_drawsWithoutMpvFrame();
+    void redrawGate_replacedTarget_drawsOnce();
+    void redrawGate_frameAndReplacedTarget_clearedByOneDraw();
+    void redrawGate_replacedTarget_isNotAFrame();
+    void redrawGate_noContext_neverDraws();
+    void redrawGate_noContext_keepsRequestForLater();
     // A render context that never came up is a dead wallpaper; it has to reach
     // the same QML pane as a load failure instead of waiting out the watchdog.
     void renderInitFailure_surfacesThroughSourceLoadFailed();
@@ -668,6 +680,72 @@ void TestMpvBackend::classifyRenderInit_unknownCode_stillCarriesReason() {
     QVERIFY(! odd.usable);
     QVERIFY(odd.report);
     QVERIFY(! odd.reason.isEmpty());
+}
+
+// A redundant render() call (Qt schedules one per scene graph pass) must not
+// re-render every frame.
+void TestMpvBackend::redrawGate_idle_drawsNothing() {
+    mpv::RedrawGate gate;
+    QVERIFY(! gate.takeRedraw(true));
+}
+
+void TestMpvBackend::redrawGate_mpvFrame_drawsOnce() {
+    mpv::RedrawGate gate;
+    gate.requestFrame();
+    QVERIFY(gate.takeRedraw(true));
+    QVERIFY(! gate.takeRedraw(true));
+}
+
+// A paused mpv never asks for a redraw, so the framebuffer Qt just created
+// kept whatever the driver handed back.
+void TestMpvBackend::redrawGate_replacedTarget_drawsWithoutMpvFrame() {
+    mpv::RedrawGate gate;
+    gate.targetReplaced();
+    QVERIFY(gate.takeRedraw(true));
+}
+
+// The request is consumed, or a paused wallpaper would re-render every pass.
+void TestMpvBackend::redrawGate_replacedTarget_drawsOnce() {
+    mpv::RedrawGate gate;
+    gate.targetReplaced();
+    QVERIFY(gate.takeRedraw(true));
+    QVERIFY(! gate.takeRedraw(true));
+}
+
+// One draw satisfies both reasons; a short-circuited || would leave the stale
+// flag set and draw a second time.
+void TestMpvBackend::redrawGate_frameAndReplacedTarget_clearedByOneDraw() {
+    mpv::RedrawGate gate;
+    gate.requestFrame();
+    gate.targetReplaced();
+    QVERIFY(gate.takeRedraw(true));
+    QVERIFY(! gate.takeRedraw(true));
+}
+
+// A resize is not a decoded frame: synchronize() keys the first-frame signal,
+// which cancels the no-frame watchdog, off framePending().
+void TestMpvBackend::redrawGate_replacedTarget_isNotAFrame() {
+    mpv::RedrawGate gate;
+    gate.targetReplaced();
+    QVERIFY(! gate.framePending());
+}
+
+// Qt still creates the framebuffer and calls render() when the render context
+// failed to come up; drawing then would dereference a null context.
+void TestMpvBackend::redrawGate_noContext_neverDraws() {
+    mpv::RedrawGate gate;
+    gate.targetReplaced();
+    gate.requestFrame();
+    QVERIFY(! gate.takeRedraw(false));
+}
+
+// A framebuffer created before the context exists still gets painted once the
+// context comes up.
+void TestMpvBackend::redrawGate_noContext_keepsRequestForLater() {
+    mpv::RedrawGate gate;
+    gate.targetReplaced();
+    QVERIFY(! gate.takeRedraw(false));
+    QVERIFY(gate.takeRedraw(true));
 }
 
 // The render thread hands the failure to the item queued; the item re-uses

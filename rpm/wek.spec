@@ -1,5 +1,5 @@
 Name:    wallpaper-engine-kde-plugin-qt6
-Version: 1.5.1
+Version: 1.5.3
 Release: 1%{?dist}
 Summary: A KDE wallpaper plugin integrating Wallpaper Engine (Plasma 6)
 
@@ -225,6 +225,28 @@ ctest --test-dir _build/tests \
 %{_datadir}/knotifications6/wek.notifyrc
 
 %changelog
+* Mon Dec 14 2026 packager - 1.5.3-1
+- Particles, generic and billboard layers draw again after Wallpaper Engine's
+  2026-12-14 update rewrote its stock shaders. Soft-blended particles fade
+  against the scene depth, and volumetric light shaders get their new depth
+  texture.
+- Text layers are sized like Wallpaper Engine's and grow when a script fills
+  them with more text. Keyframed text animations play, and thisLayer.size
+  reports the laid-out box. Spaces and zero-width characters a font lacks no
+  longer draw a missing-glyph box, and full-width punctuation uses the CJK
+  fallback font.
+- Image alignment honours the layer's scale and rotation, and child layers keep
+  their position.
+- A lost GPU device or a failed frame rebuilds the renderer with backoff, and a
+  paused scene stays paused. A scene teardown stuck in the GPU driver no longer
+  holds up other scenes or plasmashell's exit.
+- Scripts: duplicate layer names no longer collide, mid-line ES imports parse,
+  getAnimation() controls keyframed effect constants, and script compile errors
+  are logged.
+- Web wallpapers too large to load inline (over 2 MiB once encoded) load from
+  their file.
+- A paused video wallpaper redraws after a resize or display-scale change.
+
 * Thu Dec 10 2026 packager - 1.5.1-1
 - Web wallpapers load again on Qt 6.8 (Debian 13): QtWebView.qml's versioned
   QtQuick 2.5 import hid Binding.restoreMode, so every web wallpaper failed

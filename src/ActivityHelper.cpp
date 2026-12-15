@@ -5,6 +5,8 @@
 #include <KConfig>
 #include <KConfigGroup>
 
+#include "KConfigSync.hpp"
+
 #ifdef WEK_HAS_PLASMA_ACTIVITIES
 #    include <PlasmaActivities/Consumer>
 #endif
@@ -103,7 +105,7 @@ void ActivityHelper::setPerActivity(const QString& key, const QVariant& value) {
     if (! cfg) return;
     KConfigGroup group(cfg, groupNameFor(m_currentActivity));
     group.writeEntry(key, value);
-    cfg->sync();
+    syncConfigNow(*cfg);
 }
 
 void ActivityHelper::setForActivity(const QString& activity, const QString& key,
@@ -115,7 +117,7 @@ void ActivityHelper::setForActivity(const QString& activity, const QString& key,
                                                                  : groupNameFor(activity);
     KConfigGroup  group(cfg, groupName);
     group.writeEntry(key, value);
-    cfg->sync();
+    syncConfigNow(*cfg);
 }
 
 void ActivityHelper::dropActivity(const QString& activity) {
@@ -124,7 +126,7 @@ void ActivityHelper::dropActivity(const QString& activity) {
     if (! cfg) return;
     KConfigGroup group(cfg, groupNameFor(activity));
     group.deleteGroup();
-    cfg->sync();
+    syncConfigNow(*cfg);
 }
 
 void ActivityHelper::applyCurrentActivity(const QString& activity) {

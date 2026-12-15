@@ -17,12 +17,27 @@
 #include <KConfigGroup>
 
 #include "ActivityHelper.hpp"
+#include "KConfigSync.hpp"
 #include "TestSandbox.h"
 
 class TstActivityHelper : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() { wek::test_sandbox::enableIsolated(); }
+
+    // ── syncConfigNow ────────────────────────────────────────────────────────
+
+    void syncConfigNow_writesPendingEntriesToDisk() {
+        QTemporaryDir d;
+        QVERIFY(d.isValid());
+        const QString cfgPath = d.path() + "/wekrc";
+        KConfig       cfg(cfgPath, KConfig::SimpleConfig);
+        KConfigGroup(&cfg, "General").writeEntry("Key", QStringLiteral("V"));
+        QVERIFY(wekde::syncConfigNow(cfg));
+        // A second KConfig only sees what reached the file.
+        KConfig fresh(cfgPath, KConfig::SimpleConfig);
+        QCOMPARE(KConfigGroup(&fresh, "General").readEntry("Key", QString()), QStringLiteral("V"));
+    }
 
     // ── readPerActivity ──────────────────────────────────────────────────────
 
@@ -35,7 +50,7 @@ private slots:
             KConfig      cfg(cfgPath, KConfig::SimpleConfig);
             KConfigGroup a(&cfg, "Activity_test-uuid-A");
             a.writeEntry("WallpaperWorkShopId", QStringLiteral("W1"));
-            cfg.sync();
+            wekde::syncConfigNow(cfg);
         }
         wekde::ActivityHelper helper(cfgPath);
         helper.setCurrentActivityForTesting("test-uuid-A");
@@ -51,7 +66,7 @@ private slots:
             KConfig      cfg(cfgPath, KConfig::SimpleConfig);
             KConfigGroup g(&cfg, "General");
             g.writeEntry("WallpaperWorkShopId", QStringLiteral("W_LEGACY"));
-            cfg.sync();
+            wekde::syncConfigNow(cfg);
         }
         wekde::ActivityHelper helper(cfgPath);
         helper.setCurrentActivityForTesting("brand-new-activity");
@@ -177,7 +192,7 @@ private slots:
             KConfig      cfg(cfgPath, KConfig::SimpleConfig);
             KConfigGroup a(&cfg, "Activity_to-be-removed");
             a.writeEntry("WallpaperWorkShopId", QStringLiteral("X"));
-            cfg.sync();
+            wekde::syncConfigNow(cfg);
         }
         wekde::ActivityHelper helper(cfgPath);
         helper.dropActivity("to-be-removed");
@@ -196,7 +211,7 @@ private slots:
             KConfig      cfg(cfgPath, KConfig::SimpleConfig);
             KConfigGroup a(&cfg, "Activity__default");
             a.writeEntry("WallpaperWorkShopId", QStringLiteral("DEF"));
-            cfg.sync();
+            wekde::syncConfigNow(cfg);
         }
         wekde::ActivityHelper helper(cfgPath);
         helper.dropActivity(""); // empty == unknown — must NOT delete _default

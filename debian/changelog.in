@@ -1,3 +1,15 @@
+wallpaper-engine-kde-plugin (1.5.4) unstable; urgency=medium
+
+  * Particles drawn through the geometry shader, which covers most particles
+    in most scenes, show again on Wallpaper Engine installs with the
+    December 2026 update. 1.5.3 fixed their shaders but left a new fade
+    parameter at zero, which made them fully transparent.
+  * Groups rigged to a puppet's attachment follow its bone, as image layers
+    already did. Hair or accessories grouped on a character's head no longer
+    hang below it (seen in Workshop scene 3462491575).
+
+ -- CaptSilver <591618+CaptSilver@users.noreply.github.com>  Tue, 15 Dec 2026 00:00:00 +0000
+
 wallpaper-engine-kde-plugin (1.5.3) unstable; urgency=medium
 
   * Particles, generic and billboard layers draw again after Wallpaper

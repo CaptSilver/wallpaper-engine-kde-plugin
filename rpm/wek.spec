@@ -1,5 +1,5 @@
 Name:    wallpaper-engine-kde-plugin-qt6
-Version: 1.5.3
+Version: 1.5.4
 Release: 1%{?dist}
 Summary: A KDE wallpaper plugin integrating Wallpaper Engine (Plasma 6)
 
@@ -225,6 +225,15 @@ ctest --test-dir _build/tests \
 %{_datadir}/knotifications6/wek.notifyrc
 
 %changelog
+* Tue Dec 15 2026 packager - 1.5.4-1
+- Particles drawn through the geometry shader, which covers most particles in
+  most scenes, show again on Wallpaper Engine installs with the December 2026
+  update. 1.5.3 fixed their shaders but left a new fade parameter at zero, which
+  made them fully transparent.
+- Groups rigged to a puppet's attachment follow its bone, as image layers
+  already did. Hair or accessories grouped on a character's head no longer hang
+  below it (seen in Workshop scene 3462491575).
+
 * Mon Dec 14 2026 packager - 1.5.3-1
 - Particles, generic and billboard layers draw again after Wallpaper Engine's
   2026-12-14 update rewrote its stock shaders. Soft-blended particles fade

@@ -261,6 +261,8 @@ if(Qt6Gui_FOUND AND Qt6Quick_FOUND)
             -g -grecord-command-line)
     endif()
     add_test(NAME tst_mousegrabber COMMAND tst_mousegrabber -v2)
+    set_tests_properties(tst_mousegrabber PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     # ── TTYSwitchMonitor suspend/wake dispatch tests ──────────────────────────
     # The D-Bus connect in the ctor only succeeds against a live system bus

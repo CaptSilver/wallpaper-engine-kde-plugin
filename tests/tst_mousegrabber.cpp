@@ -5,6 +5,7 @@
 #include <QMouseEvent>
 #include <QPointF>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QSignalSpy>
 #include "MouseGrabber.hpp"
 
@@ -68,6 +69,76 @@ public:
     }
 };
 
+// Mimics the desktop containment's AppletsLayout: it takes mouse buttons but
+// ignores the press itself, optionally with click focus (Plasma 6.8.4+).
+class FakeAppletsLayout : public QQuickItem {
+public:
+    int  pressCount { 0 };
+    bool acceptPress { false };
+    // On the first move, hand the mouse grab to this item (a Flickable-style
+    // grab steal; grabMouse() only works while an event is being delivered).
+    QQuickItem* stealGrabTo { nullptr };
+    FakeAppletsLayout(bool clickFocus) {
+        setAcceptedMouseButtons(Qt::LeftButton);
+        if (clickFocus) setFocusPolicy(Qt::StrongFocus);
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override {
+        ++pressCount;
+        e->setAccepted(acceptPress);
+    }
+    void mouseMoveEvent(QMouseEvent*) override {
+        if (stealGrabTo) stealGrabTo->grabMouse();
+    }
+};
+
+// Records the mouse events the grabber forwards to it.
+class RecordingTarget : public QQuickItem {
+public:
+    QList<QEvent::Type> types;
+    QList<QPointF>      positions;
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override { rec(e); }
+    void mouseMoveEvent(QMouseEvent* e) override { rec(e); }
+    void mouseReleaseEvent(QMouseEvent* e) override { rec(e); }
+    void mouseDoubleClickEvent(QMouseEvent* e) override { rec(e); }
+
+private:
+    void rec(QMouseEvent* e) {
+        types.append(e->type());
+        positions.append(e->position());
+    }
+};
+
+// Window holding a layout parent at (20,30), a z:-1 grabber filling it, and a
+// target placed far from the layout so it is never hit-tested itself.
+struct GrabberScene {
+    QQuickWindow         win;
+    FakeAppletsLayout*   layout;
+    wekde::MouseGrabber* grabber;
+    RecordingTarget*     target;
+
+    explicit GrabberScene(bool clickFocus) {
+        win.resize(700, 700);
+        layout = new FakeAppletsLayout(clickFocus);
+        layout->setParentItem(win.contentItem());
+        layout->setPosition({ 20, 30 });
+        layout->setSize({ 200, 200 });
+        grabber = new wekde::MouseGrabber(layout);
+        grabber->setZ(-1);
+        grabber->setSize({ 200, 200 });
+        target = new RecordingTarget;
+        target->setParentItem(win.contentItem());
+        target->setPosition({ 500, 500 });
+        target->setSize({ 50, 50 });
+        grabber->setTarget(target);
+        win.show();
+        (void)QTest::qWaitForWindowExposed(&win);
+    }
+};
+
 class TestMouseGrabber : public QObject {
     Q_OBJECT
 private slots:
@@ -117,6 +188,18 @@ private slots:
     // Mid-event target swap — target nulled between press and release.
     // Pins the `if (m_target)` guard in sendMouseEvent.
     void setTarget_nullBetweenPressAndRelease_noCrash();
+
+    // Plasma 6.8.4+ desktop containment takes click focus, so presses land on
+    // the parent and never reach the grabber.
+    void pressOnClickFocusParentReachesTarget();
+    void pressDeliveredToGrabberIsForwardedOnce();
+    void parentStillSeesPress();
+    void parentChangeMovesFilter();
+    void rightButtonOnParentIsNotForwarded();
+    void releaseAfterGrabStolenIsNotForwarded();
+    void staleParentPressDoesNotSwallowLaterPress();
+    void doubleClickIsForwardedOnce_data();
+    void doubleClickIsForwardedOnce();
 };
 
 // ---------------------------------------------------------------------------
@@ -524,5 +607,153 @@ void TestMouseGrabber::setTarget_nullBetweenPressAndRelease_noCrash() {
     QCOMPARE(filter.types.size(), 1);
 }
 
-QTEST_GUILESS_MAIN(TestMouseGrabber)
+void TestMouseGrabber::pressOnClickFocusParentReachesTarget() {
+    GrabberScene sc(true);
+    QWindow*     w = &sc.win;
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, QPoint(60, 70));
+    // The fixture only reproduces the 6.8.4 condition if the parent, not the
+    // grabber, holds the grab.
+    QCOMPARE(sc.win.mouseGrabberItem(), static_cast<QQuickItem*>(sc.layout));
+    QTest::mouseMove(w, QPoint(80, 90));
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, QPoint(80, 90));
+    const QList<QEvent::Type> want { QEvent::MouseButtonPress,
+                                     QEvent::MouseMove,
+                                     QEvent::MouseButtonRelease };
+    QCOMPARE(sc.target->types, want);
+    QCOMPARE(sc.target->positions.value(0), QPointF(60, 70) - sc.target->position());
+    QCOMPARE(sc.target->positions.value(1), QPointF(80, 90) - sc.target->position());
+    QCOMPARE(sc.target->positions.value(2), QPointF(80, 90) - sc.target->position());
+}
+
+void TestMouseGrabber::pressDeliveredToGrabberIsForwardedOnce() {
+    GrabberScene sc(false);
+    QWindow*     w = &sc.win;
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, QPoint(60, 70));
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, QPoint(60, 70));
+    const QList<QEvent::Type> want { QEvent::MouseButtonPress, QEvent::MouseButtonRelease };
+    QCOMPARE(sc.target->types, want);
+}
+
+void TestMouseGrabber::parentStillSeesPress() {
+    GrabberScene sc(true);
+    QWindow*     w = &sc.win;
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, QPoint(60, 70));
+    QCOMPARE(sc.layout->pressCount, 1);
+    QVERIFY(sc.layout->hasActiveFocus());
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, QPoint(60, 70));
+}
+
+void TestMouseGrabber::parentChangeMovesFilter() {
+    GrabberScene sc(true);
+    QWindow*     w     = &sc.win;
+    auto*        other = new FakeAppletsLayout(true);
+    other->setParentItem(sc.win.contentItem());
+    other->setPosition({ 300, 30 });
+    other->setSize({ 100, 100 });
+
+    sc.grabber->setParentItem(other);
+    sc.grabber->setSize({ 100, 100 });
+
+    // The old parent is no longer observed.
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, QPoint(60, 70));
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, QPoint(60, 70));
+    QCOMPARE(sc.target->types.size(), 0);
+
+    // The new parent is.
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, QPoint(320, 50));
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, QPoint(320, 50));
+    QCOMPARE(sc.target->types.size(), 2);
+    QCOMPARE(sc.target->positions.value(0), QPointF(320, 50) - sc.target->position());
+}
+
+void TestMouseGrabber::rightButtonOnParentIsNotForwarded() {
+    GrabberScene sc(true);
+    sc.layout->setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
+    sc.layout->acceptPress = true;
+    QWindow* w             = &sc.win;
+    QTest::mousePress(w, Qt::RightButton, Qt::NoModifier, QPoint(60, 70));
+    QCOMPARE(sc.layout->pressCount, 1);
+    QTest::mouseMove(w, QPoint(80, 90));
+    QTest::mouseRelease(w, Qt::RightButton, Qt::NoModifier, QPoint(80, 90));
+    QCOMPARE(sc.target->types.size(), 0);
+}
+
+void TestMouseGrabber::releaseAfterGrabStolenIsNotForwarded() {
+    GrabberScene sc(true);
+    // An applet above the grabber takes the press...
+    auto* applet        = new FakeAppletsLayout(false);
+    applet->acceptPress = true;
+    applet->setParentItem(sc.layout);
+    applet->setZ(1);
+    applet->setSize({ 100, 100 });
+    QWindow* w = &sc.win;
+    QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, QPoint(60, 70));
+    QCOMPARE(sc.win.mouseGrabberItem(), static_cast<QQuickItem*>(applet));
+    // ...then the layout steals the grab, so later moves and the release
+    // reach it instead of the applet.
+    applet->stealGrabTo = sc.layout;
+    QTest::mouseMove(w, QPoint(70, 80));
+    QCOMPARE(sc.win.mouseGrabberItem(), static_cast<QQuickItem*>(sc.layout));
+    QTest::mouseMove(w, QPoint(80, 90));
+    QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, QPoint(80, 90));
+    QCOMPARE(sc.target->types.size(), 0);
+}
+
+namespace
+{
+// Sends a mouse event with an explicit timestamp straight to the window, in
+// window coordinates.
+void sendStamped(QQuickWindow& win, QEvent::Type type, QPointF pos, ulong stamp) {
+    const bool  down = type != QEvent::MouseButtonRelease;
+    QMouseEvent ev(
+        type, pos, pos, Qt::LeftButton, down ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+    ev.setTimestamp(stamp);
+    QCoreApplication::sendEvent(&win, &ev);
+}
+} // namespace
+
+void TestMouseGrabber::staleParentPressDoesNotSwallowLaterPress() {
+    GrabberScene sc(true);
+    sendStamped(sc.win, QEvent::MouseButtonPress, { 60, 70 }, 5000);
+    sendStamped(sc.win, QEvent::MouseButtonRelease, { 60, 70 }, 5001);
+    QCOMPARE(sc.target->types.size(), 2);
+    // The parent stops seeing mouse buttons, so the next press reaches the
+    // grabber directly, carrying the same timestamp as the earlier one.
+    sc.layout->setAcceptedMouseButtons(Qt::NoButton);
+    sendStamped(sc.win, QEvent::MouseButtonPress, { 60, 70 }, 5000);
+    QCOMPARE(sc.target->types.size(), 3);
+    QCOMPARE(sc.target->types.last(), QEvent::MouseButtonPress);
+    sendStamped(sc.win, QEvent::MouseButtonRelease, { 60, 70 }, 5002);
+}
+
+void TestMouseGrabber::doubleClickIsForwardedOnce_data() {
+    QTest::addColumn<bool>("clickFocus");
+    QTest::newRow("parent without click focus") << false;
+    QTest::newRow("parent with click focus") << true;
+}
+
+void TestMouseGrabber::doubleClickIsForwardedOnce() {
+    QFETCH(bool, clickFocus);
+    GrabberScene sc(clickFocus);
+    // Qt delivers the second press of a quick pair as a press followed by a
+    // double-click event; each must reach the target once.
+    QTest::mouseDClick(&sc.win, Qt::LeftButton, Qt::NoModifier, QPoint(60, 70));
+    const QList<QEvent::Type> want { QEvent::MouseButtonPress,
+                                     QEvent::MouseButtonRelease,
+                                     QEvent::MouseButtonPress,
+                                     QEvent::MouseButtonDblClick,
+                                     QEvent::MouseButtonRelease };
+    QCOMPARE(sc.target->types, want);
+}
+
+// The suite must never open real windows, whether run by ctest, by hand or by
+// a mutation runner. The platform plugin is read when the application object
+// is constructed, so set it from a static initialiser that runs before the
+// main() QTEST_MAIN generates.
+namespace
+{
+const bool s_forceOffscreen = qputenv("QT_QPA_PLATFORM", "offscreen");
+}
+
+QTEST_MAIN(TestMouseGrabber)
 #include "tst_mousegrabber.moc"

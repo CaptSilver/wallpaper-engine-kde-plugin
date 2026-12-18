@@ -1501,38 +1501,54 @@ TestCase {
 
     // ── WallpaperGrid: right-click delegate emits itemRightClicked ─────────
     function test_wallpaperGrid_rightClickEmits() {
-        // The right-click MouseArea lives inside a GridView delegate. The
-        // _findGridView helper returns the WallpaperGrid wrapper; its
-        // .view is the GridView. Materialise a delegate by assigning a
-        // model with one item, then walk it for the second (right-button)
-        // MouseArea.
-        const gv = _requireNode(_findGridView(), "_findGridView");
-        const model = Qt.createQmlObject(
-            'import QtQuick; ListModel { ListElement { workshopid: "r1"; title: "R"; type: "scene"; preview: ""; path: "/p"; file: ""; modified: 0; favor: false } }',
-            tc, "tst_grid_rightclick_model");
-        try { gv.view.model = model; } catch (e) {}
-        try { gv.setCurIndex(model); } catch (e) {}
-        let rmb = null;
-        // Walk the delegate looking for a MouseArea with
-        // acceptedButtons including RightButton.
-        function findRightMA(n) {
-            if (!n) return;
-            if (typeof n.acceptedButtons !== "undefined"
-                && (n.acceptedButtons & Qt.RightButton)) {
-                rmb = n; return;
+        // The grids inside the loaded pages sit in a hidden StackLayout page
+        // and have no size, so a click cannot land on them. Mount a fresh
+        // WallpaperGrid in its own shown window instead and click its delegate.
+        const win = Qt.createQmlObject(
+            'import QtQuick; import QtQuick.Window; import "../../plugin/contents/ui/components";'
+            + 'Window { width: 400; height: 400; visible: true;'
+            + '  property alias grid: g;'
+            + '  WallpaperGrid { id: g; anchors.fill: parent;'
+            + '    view.model: ListModel { ListElement { workshopid: "r1"; title: "R"; type: "scene"; preview: ""; path: "/p"; file: ""; modified: 0; favor: false } } } }',
+            tc, Qt.resolvedUrl("tst_grid_rightclick_window.qml"));
+        let spy = null;
+        try {
+            verify(waitForRendering(win.contentItem), "grid window never rendered");
+            const gv = win.grid;
+            tryVerify(() => gv.view.currentItem !== null, 5000, "grid built no delegate");
+            let rmb = null;
+            // Walk the delegate looking for a MouseArea with
+            // acceptedButtons including RightButton.
+            function findRightMA(n) {
+                if (!n) return;
+                if (typeof n.acceptedButtons !== "undefined"
+                    && (n.acceptedButtons & Qt.RightButton)) {
+                    rmb = n; return;
+                }
+                const kids = (n.data || []).concat(n.children || []);
+                for (const k of kids) { if (!rmb) findRightMA(k); }
             }
-            const kids = (n.data || []).concat(n.children || []);
-            for (const k of kids) { if (!rmb) findRightMA(k); }
-        }
-        if (gv.view && gv.view.currentItem) findRightMA(gv.view.currentItem);
-        _requireNode(rmb, "the right-click MouseArea inside WallpaperGrid's delegate");
+            findRightMA(gv.view.currentItem);
+            _requireNode(rmb, "the right-click MouseArea inside WallpaperGrid's delegate");
 
-        // clicked's parameter is a QQuickMouseEvent* — a C++-only type
-        // with no JS-constructible literal, so a driven click can't reach
-        // this handler from a test. Assert the production wiring by
-        // contract instead: the right-click MouseArea's onClicked must
-        // forward exactly (model, index, mouse.x, mouse.y), in that
-        // order, to itemRightClicked.
+            // Drive a real right click: mouseClick delivers a genuine
+            // QQuickMouseEvent, which a hand-built JS object cannot stand in for.
+            spy = Qt.createQmlObject(
+                'import QtTest; SignalSpy { signalName: "itemRightClicked" }',
+                tc, "tst_grid_rightclick_spy");
+            spy.target = gv;
+            mouseClick(rmb, rmb.width / 2, rmb.height / 2, Qt.RightButton);
+            compare(spy.count, 1, "a right click on the delegate must emit itemRightClicked");
+            compare(spy.signalArguments[0][0].workshopid, "r1");
+            compare(spy.signalArguments[0][1], 0);
+            compare(spy.signalArguments[0][2], rmb.width / 2);
+            compare(spy.signalArguments[0][3], rmb.height / 2);
+        } finally {
+            if (spy) spy.destroy();
+            win.destroy();
+        }
+
+        // Secondary check on the argument order the emit uses.
         const src = _wallpaperGridSource();
         verify(/acceptedButtons:\s*Qt\.RightButton[\s\S]{0,200}?onClicked:\s*function\s*\(mouse\)\s*\{[\s\S]{0,200}?root\.itemRightClicked\(model,\s*index,\s*mouse\.x,\s*mouse\.y\);/.test(src),
                "WallpaperGrid.qml's right-click MouseArea no longer forwards "

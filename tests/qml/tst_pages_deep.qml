@@ -221,6 +221,38 @@ TestCase {
         compare(cfg.cfg_PerOptChanged, beforePerOpt + 1);
     }
 
+    // Reset and every later edit hit the disk immediately, so Apply has
+    // nothing left to replay. Replaying the reset there deleted the file a
+    // second time and took every property written since the Reset with it.
+    function test_rightOpts_saveChangesDoesNotReplayReset() {
+        const ro = _requireNode(_findRightOpts(), "_findRightOpts");
+        const upg = _requireNode(_findUserPropsGroup(), "_findUserPropsGroup");
+        const fh = _findFileHelper();
+        verify(fh !== null);
+        const rc = _findRightContent();
+        verify(rc !== null);
+
+        const savedReturns = fh._wallpaperConfigReturns;
+        try {
+            _selectWallpaper(rc, fh, "wek_opt_replay", {});
+            ro.reset_config();
+            upg.savePropChange("fresh", 1);
+            ro.set_config("display_mode", 2);
+
+            const resetsBefore = fh.resetWallpaperConfigCount;
+            const writesBefore = fh.writeWallpaperConfigCount;
+            ro.save_changes();
+            compare(fh.resetWallpaperConfigCount, resetsBefore,
+                    "Apply must not delete the config file a second time");
+            compare(fh.writeWallpaperConfigCount, writesBefore,
+                    "Apply must not rewrite what was already written");
+            compare(Object.keys(ro.config_changes).length, 0,
+                    "pending-change map is cleared on save");
+        } finally {
+            fh._wallpaperConfigReturns = savedReturns;
+        }
+    }
+
     // reset_wallpaper_config deletes the whole per-wallpaper file, user
     // properties included, so the user-properties panel must drop its pending
     // edits with it. Otherwise it keeps showing values that are no longer

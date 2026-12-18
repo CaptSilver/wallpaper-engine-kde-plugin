@@ -788,7 +788,6 @@ RowLayout {
 
                     readonly property string workshopid: wallpaperPageRoot.activeWorkshopid
 
-                    property var config_resets: new Set()
                     property var config_changes: ({})
                     // config is sourced from the page-root shared read — one
                     // pyext.read_wallpaper_config per selection across both
@@ -813,18 +812,15 @@ RowLayout {
                         debugLogCount++;
                         console.log(...args);
                     }
+                    // Reset, set_config, savePropChange and resetUserProps all
+                    // write to disk as they happen, and Cancel does not undo
+                    // them. Nothing is left to replay on Apply: replaying the
+                    // reset deleted the file again and took every user
+                    // property written since with it. config_changes only
+                    // feeds the option panel's display, so just clear it.
                     function save_changes() {
                         _debugLog("save_changes called, config_changes:", JSON.stringify(config_changes));
-                        config_resets.forEach((wid) => {
-                            pyext.reset_wallpaper_config(wid).then(res => {});
-                        });
-                        Object.entries(config_changes).forEach(([wid, cfg]) => {
-                            _debugLog("saving config for wid:", wid, "cfg:", JSON.stringify(cfg));
-                            pyext.write_wallpaper_config(wid, cfg);
-                        });
-                        // Clear after saving
                         config_changes = {};
-                        config_resets.clear();
                     }
                     function set_config(key, val) {
                         _debugLog("set_config called, key:", key, "val:", val, "workshopid:", workshopid);
@@ -846,7 +842,6 @@ RowLayout {
                         _debugLog("set_config: cfg_PerOptChanged after:", cfg_PerOptChanged);
                     }
                     function reset_config() {
-                        config_resets.add(workshopid);
                         delete config_changes[workshopid];
                         // Clear the page-root config, not our own mirror of
                         // it. Assigning `config` here drops its binding to

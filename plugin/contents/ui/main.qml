@@ -63,6 +63,9 @@ Rectangle {
 
     
     property var curOpt: ({})
+    // Workshop id curOpt was read for.  The mute-edit check below compares
+    // like with like only when this matches the id being reloaded.
+    property string curOptId: ""
     // workshopid is a pure value binding; the async per-wallpaper config read
     // lives in the onWorkshopidChanged handler below. Mixing the read into
     // the binding body made re-evaluation re-fire the read invisibly and the
@@ -78,8 +81,9 @@ Rectangle {
     // has frozen that backend as the outgoing layer (freezeOptions).
     onWorkshopidChanged: Qt.callLater(background.readOptions)
     function readOptions(wid) {
-        pyext.read_wallpaper_config(wid === undefined ? workshopid : wid)
-            .then((res) => { curOpt = res; });
+        const id = wid === undefined ? workshopid : wid;
+        pyext.read_wallpaper_config(id)
+            .then((res) => { curOpt = res; curOptId = id; });
     }
     function get_opt_value(key, def) {
         if(curOpt.hasOwnProperty(key))
@@ -89,7 +93,9 @@ Rectangle {
 
     property int    displayMode: get_opt_value('display_mode', wallpaper.configuration.DisplayMode)
     property string backgroundColor: get_opt_value('background_color', wallpaper.configuration.BackgroundColor)
-    property bool   mute: get_opt_value('mute_audio', wallpaper.configuration.MuteAudio)
+    property bool   mute: playlistController.muteOverride !== null
+                          ? playlistController.muteOverride
+                          : get_opt_value('mute_audio', wallpaper.configuration.MuteAudio)
     property int    volume: get_opt_value('volume', wallpaper.configuration.Volume)
     property real   speed: get_opt_value('speed', wallpaper.configuration.Speed)
     // User properties for scene wallpapers (JSON string format)
@@ -97,9 +103,27 @@ Rectangle {
 
     property int    perOptChanged: wallpaper.configuration.PerOptChanged
     onPerOptChangedChanged: {
-        pyext.read_wallpaper_config(workshopid).then((res) => {
+        const id = workshopid;
+        pyext.read_wallpaper_config(id).then((res) => {
+            // A per-wallpaper mute edit in the settings dialog is the user
+            // choosing a mute state, so it retires the shortcut / D-Bus
+            // override.  Other per-wallpaper edits leave it alone.  When the
+            // wallpaper changed in the same apply, curOpt still belongs to
+            // the old one and a differing mute_audio is not an edit.
+            if (this.curOptId === id && res.mute_audio !== this.curOpt.mute_audio)
+                playlistController.muteOverride = null;
             this.curOpt = res;
+            this.curOptId = id;
         });
+    }
+
+    // Flipping the global Mute Audio setting also retires the override, but
+    // only where the global value governs.  A wallpaper with its own saved
+    // mute_audio ignores it, so clearing there would just drop the user's mute.
+    property bool configMute: wallpaper.configuration.MuteAudio
+    onConfigMuteChanged: {
+        if (!curOpt.hasOwnProperty('mute_audio'))
+            playlistController.muteOverride = null;
     }
 
     // auto pause
@@ -471,6 +495,7 @@ Rectangle {
         notifier: notifier
         notifyOnAdvance: wallpaper.configuration.PlaylistNotifyOnAdvance
         dbusControl: dbusControl
+        backgroundMute: background.mute
 
         // Runtime mgr owns the playback cycle. (editorMode defaults to false.)
         activePlaylistIdRead:      wallpaper.configuration.ActivePlaylistId

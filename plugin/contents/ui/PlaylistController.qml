@@ -148,22 +148,21 @@ Item {
         else                 root.pause();
     }
 
-    function mute() {
-        if (typeof wallpaper !== "undefined")
-            wallpaper.configuration.MuteAudio = true;
-    }
+    // Mute state set from the shortcut / D-Bus.  It is a runtime override that
+    // main.qml's mute binding prefers over both the global MuteAudio and a
+    // wallpaper's own saved mute_audio, which would otherwise win and make
+    // these calls inaudible.  It stays until the next mute/unmute/toggle or
+    // until the user changes a mute setting in the config dialog (global or
+    // per-wallpaper), so a playlist advance does not give a muted user their
+    // sound back but the dialog is never dead.  It is not persisted: a
+    // plasmashell restart returns to the configured state.
+    property var muteOverride: null
+    // The mute state actually in effect, so toggleMute inverts what is heard.
+    property bool backgroundMute: false
 
-    function unmute() {
-        if (typeof wallpaper !== "undefined")
-            wallpaper.configuration.MuteAudio = false;
-    }
-
-    function toggleMute() {
-        if (typeof wallpaper !== "undefined") {
-            wallpaper.configuration.MuteAudio =
-                ! wallpaper.configuration.MuteAudio;
-        }
-    }
+    function mute()   { root.muteOverride = true; }
+    function unmute() { root.muteOverride = false; }
+    function toggleMute() { root.muteOverride = !root.backgroundMute; }
 
     function activatePlaylistById(id) {
         root.setActivePlaylistId(id);

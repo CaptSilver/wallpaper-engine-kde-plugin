@@ -578,11 +578,12 @@ TestCase {
     }
 
     // ── mute / unmute / toggleMute / currentWorkshopId ───────────────────
-    // All four read/write `wallpaper.configuration` — a context property the
-    // real Plasma wallpaper package loader injects, absent under
-    // qmltestrunner (and in the config-dialog/editor context too, which is
-    // exactly why each guards on `typeof wallpaper !== "undefined"`). Here
-    // they must be safe, silent no-ops rather than a ReferenceError.
+    // mute/unmute/toggleMute only set the runtime override, so they need no
+    // wallpaper context.  currentWorkshopId reads `wallpaper.configuration`,
+    // a context property the real Plasma loader injects and qmltestrunner
+    // (and the config-dialog/editor context) lacks, so it guards on
+    // `typeof wallpaper !== "undefined"`.  The three mute tests pin that the
+    // controller stays callable without that context.
     function test_mute_isSafeToCallWithoutWallpaperContext() {
         ctrl.mute();
     }
@@ -593,6 +594,35 @@ TestCase {
 
     function test_toggleMute_isSafeToCallWithoutWallpaperContext() {
         ctrl.toggleMute();
+    }
+
+    // The audio you hear comes from background.mute, which a saved
+    // per-wallpaper mute_audio overrides.  The controller therefore keeps its
+    // own override and toggles against the effective state.
+    function test_mute_setsOverrideOn() {
+        ctrl.muteOverride = null;
+        ctrl.mute();
+        compare(ctrl.muteOverride, true);
+        ctrl.muteOverride = null;
+    }
+
+    function test_unmute_setsOverrideOff() {
+        ctrl.muteOverride = null;
+        ctrl.unmute();
+        compare(ctrl.muteOverride, false);
+        ctrl.muteOverride = null;
+    }
+
+    function test_toggleMute_invertsTheEffectiveState() {
+        ctrl.muteOverride = null;
+        ctrl.backgroundMute = true;
+        ctrl.toggleMute();
+        compare(ctrl.muteOverride, false, "toggle must unmute an audibly muted wallpaper");
+        ctrl.backgroundMute = false;
+        ctrl.toggleMute();
+        compare(ctrl.muteOverride, true);
+        ctrl.muteOverride = null;
+        ctrl.backgroundMute = false;
     }
 
     function test_currentWorkshopId_returnsEmptyStringWithoutWallpaperContext() {

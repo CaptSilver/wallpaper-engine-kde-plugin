@@ -89,6 +89,7 @@ source "$_PF_DIR/lib/mem.sh"
 source "$_PF_DIR/lib/coverage_gate.sh"
 source "$_PF_DIR/lib/fuzz_corpus_budget.sh"
 source "$_PF_DIR/lib/gate_marker.sh"
+source "$_PF_DIR/lib/pkg_stamp.sh"
 source "$_PF_DIR/lib/mutation_rc.sh"
 source "$_PF_DIR/lib/mull_frontend.sh"
 
@@ -294,6 +295,10 @@ else
 fi
 dbox() { "${DBOX_PREFIX[@]}" bash -lc "$*"; }
 
+# Hash of the packages the compilers actually see (the box's, not the host's),
+# so a system library upgrade invalidates incremental build dirs; see lib/pkg_stamp.sh.
+PKGSET_HASH="$(pkg_hash_from_cmd dbox "source '$_PF_DIR/lib/pkg_stamp.sh'; pkg_set_hash")"
+
 # Bootstrap-only mode: don't run lint/build/tests.
 if [[ "$MODE" == "bootstrap" ]]; then
     printf '\n%sBootstrap complete — re-run without --bootstrap to lint/build/test.%s\n' "$GREEN" "$RESET"
@@ -312,6 +317,8 @@ if [[ "$MODE" == "sanitize" ]]; then
             # Build the Qt SceneScript suite + the focused thread repro under TSAN.
             # backend_scene_thread_tests links wpScene (no Vulkan) and drives the
             # real B5(b) parent-tree fix + a generic atomic<shared_ptr> repro (B5a).
+            pkg_stamp_sync build/impl-tsan "$PKGSET_HASH"
+            pkg_stamp_write build/impl-tsan "$PKGSET_HASH"
             dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \
                   cmake -B build/impl-tsan -S src/backend_scene -G Ninja \
                         -DBUILD_TESTS=ON -DWEK_SANITIZE=thread \
@@ -365,6 +372,8 @@ if [[ "$MODE" == "sanitize" ]]; then
             step "Sanitizer leg (WEK_SANITIZE=${SAN_SPEC}) — FATAL on any finding"
 
             # Submodule suites.
+            pkg_stamp_sync build/impl-asan "$PKGSET_HASH"
+            pkg_stamp_write build/impl-asan "$PKGSET_HASH"
             dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \
                   cmake -B build/impl-asan -S src/backend_scene -G Ninja \
                         -DBUILD_TESTS=ON -DBUILD_FUZZERS=OFF \
@@ -400,6 +409,8 @@ if [[ "$MODE" == "sanitize" ]]; then
 
             # Parent project suites (FileHelper, mpvbackend, etc.).
             step "Build + run parent tests under ${SAN_SPEC} (fatal on finding)"
+            pkg_stamp_sync build/impl-asan-main "$PKGSET_HASH"
+            pkg_stamp_write build/impl-asan-main "$PKGSET_HASH"
             dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \
                   cmake -B build/impl-asan-main -S tests -G Ninja \
                         -DWEK_SANITIZE=${SAN_SPEC} \
@@ -441,6 +452,8 @@ fi
 # targets and renderer libs.
 if [[ "$MODE" == "werror" ]]; then
     step "-Werror leg (WEK_WERROR=ON) — FATAL unless WERROR_FATAL=0"
+    pkg_stamp_sync build/impl-werror "$PKGSET_HASH"
+    pkg_stamp_write build/impl-werror "$PKGSET_HASH"
     WERR_GEN=""
     [[ ! -f build/impl-werror/CMakeCache.txt ]] && WERR_GEN="-G Ninja"
     if dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \
@@ -956,11 +969,25 @@ else
     warn "tools/scripts/tests/test-mutation-rc.sh missing or not executable — skipping"
 fi
 
+# ── 1k. Package-set stamp self-test ───────────────────────────────────────────
+step "Package-set stamp self-test"
+if [[ -x tools/scripts/tests/test-pkg-stamp.sh ]]; then
+    if ! tools/scripts/tests/test-pkg-stamp.sh; then
+        fail "package-set stamp self-test failed — a system library upgrade could leave stale objects in the gate build dirs"
+    fi
+else
+    warn "tools/scripts/tests/test-pkg-stamp.sh missing or not executable — skipping"
+fi
+
 # ── 2. Build submodule (with tests) ───────────────────────────────────────────
 # Only force -G Ninja on fresh dirs; otherwise reuse the existing generator so
 # we don't fight with manual build dirs the user already configured.
 if [[ "$MODE" != "test-only" ]]; then
     step "Build submodule (src/backend_scene, BUILD_TESTS=ON)"
+    pkg_stamp_sync build/sub "$PKGSET_HASH"
+    # Stamp now: every object this run compiles uses the current packages, even
+    # if the build fails and the next run resumes it.
+    pkg_stamp_write build/sub "$PKGSET_HASH"
     SUB_GEN=""
     [[ ! -f build/sub/CMakeCache.txt ]] && SUB_GEN="-G Ninja"
     # BUILD_FUZZERS=ON adds the fuzz_* targets without compiling them — section
@@ -986,6 +1013,10 @@ ok "scenescript_tests passed"
 # ── 4. Build main project tests ───────────────────────────────────────────────
 if [[ "$MODE" != "test-only" ]]; then
     step "Build main project tests (tests/)"
+    pkg_stamp_sync build/tests "$PKGSET_HASH"
+    # Stamp now: every object this run compiles uses the current packages, even
+    # if the build fails and the next run resumes it.
+    pkg_stamp_write build/tests "$PKGSET_HASH"
     TEST_GEN=""
     [[ ! -f build/tests/CMakeCache.txt ]] && TEST_GEN="-G Ninja"
     dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \
@@ -1018,6 +1049,10 @@ ok "ctest passed"
 # that builds those two targets under -Werror.
 if [[ "$MODE" != "test-only" ]]; then
     step "-Werror gate (whole first-party tree, WEK_WERROR=ON)"
+    pkg_stamp_sync build/werror-shippable "$PKGSET_HASH"
+    # Stamp now: every object this run compiles uses the current packages, even
+    # if the build fails and the next run resumes it.
+    pkg_stamp_write build/werror-shippable "$PKGSET_HASH"
     WERR_SCOPED_GEN=""
     [[ ! -f build/werror-shippable/CMakeCache.txt ]] && WERR_SCOPED_GEN="-G Ninja"
     if dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \
@@ -1051,6 +1086,10 @@ fi
 # cold configure+build (measured cold ~30s, warm no-op ~0.4s on this box).
 if [[ "$MODE" != "test-only" ]]; then
     step "Standalone QML viewer build (BUILD_QML=ON, sceneviewer-script)"
+    pkg_stamp_sync build/viewer-gate "$PKGSET_HASH"
+    # Stamp now: every object this run compiles uses the current packages, even
+    # if the build fails and the next run resumes it.
+    pkg_stamp_write build/viewer-gate "$PKGSET_HASH"
     QML_GATE_GEN=""
     [[ ! -f build/viewer-gate/CMakeCache.txt ]] && QML_GATE_GEN="-G Ninja"
     if dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \
@@ -1082,6 +1121,10 @@ fi
 # not yet audited clean).
 if [[ "$MODE" != "test-only" ]]; then
     step "Sanitizer gate (ASAN+UBSAN over submodule doctest suites)"
+    pkg_stamp_sync build/asan-gate "$PKGSET_HASH"
+    # Stamp now: every object this run compiles uses the current packages, even
+    # if the build fails and the next run resumes it.
+    pkg_stamp_write build/asan-gate "$PKGSET_HASH"
     ASAN_GATE_GEN=""
     [[ ! -f build/asan-gate/CMakeCache.txt ]] && ASAN_GATE_GEN="-G Ninja"
     dbox "CC=/usr/bin/clang CXX=/usr/bin/clang++ \

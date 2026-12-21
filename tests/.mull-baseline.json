@@ -5752,12 +5752,6 @@
       "line_text": "if (index >= m_desc.textures.size()) return;"
     },
     {
-      "file": "src/backend_scene/src/VulkanRender/FenceWaitRetry.cpp",
-      "line": 13,
-      "mutator": "cxx_add_to_sub",
-      "line_text": "LOG_INFO(\"vk fence wait timed out (%d/%d) - retrying\", i + 1, max_retries);"
-    },
-    {
       "file": "src/backend_scene/src/VulkanRender/SceneToRenderGraph.cpp",
       "line": 80,
       "mutator": "cxx_post_inc_to_post_dec",

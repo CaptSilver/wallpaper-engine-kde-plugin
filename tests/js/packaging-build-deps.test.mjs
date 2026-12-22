@@ -16,7 +16,12 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const probeCMake = join(repoRoot, 'src', 'backend_scene', 'src', 'CMakeLists.txt');
+// The renderer probes in two scopes: its root CMakeLists.txt for what both src/
+// and its sibling src/Test need, and src/CMakeLists.txt for the library alone.
+const probeCMakes = [
+    join(repoRoot, 'src', 'backend_scene', 'CMakeLists.txt'),
+    join(repoRoot, 'src', 'backend_scene', 'src', 'CMakeLists.txt'),
+];
 
 // pkg-config module -> the package that ships its .pc file, per manifest.  Names
 // were resolved against each distro rather than guessed: Fedora via
@@ -44,7 +49,7 @@ const OPTIONAL_PROBES = {
 // Optional probes are the ones without REQUIRED — those are the silent ones.
 // A REQUIRED probe that goes missing stops the configure, so it needs no pinning.
 function optionalProbes() {
-    const text = readFileSync(probeCMake, 'utf8');
+    const text = probeCMakes.map((f) => readFileSync(f, 'utf8')).join('\n');
     const found = [];
     for (const m of text.matchAll(/^\s*pkg_check_modules\(([^)]*)\)/gm)) {
         const args = m[1].split(/\s+/).filter(Boolean);
@@ -208,7 +213,8 @@ test('no optional pkg-config probe escapes the dependency table', () => {
     assert.deepEqual(
         unaccounted,
         [],
-        `${probeCMake.slice(repoRoot.length + 1)} probes for these without REQUIRED, and ` +
+        `${probeCMakes.map((f) => f.slice(repoRoot.length + 1)).join(' and ')} ` +
+            'probe for these without REQUIRED, and ' +
             'nothing names them in the packaging lists, so the feature they guard ' +
             `compiles out wherever they happen to be absent:\n  ${unaccounted.join('\n  ')}`,
     );

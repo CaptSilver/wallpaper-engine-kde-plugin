@@ -10,11 +10,12 @@
 # viewers) never received warning flags of any kind, -Werror or otherwise.
 # The fix wired -DBUILD_TESTS=ON into both -Werror cmake lines and gave the
 # doctest binaries, wescene-renderer and standalone_view real warning flags.
-# Losing any of that -- a -Werror leg dropping BUILD_TESTS=ON, one of the two
-# test targets losing its warning flags, or wescene-renderer / standalone_view
-# never getting warn_opts wired back in -- would silently reopen the
-# measurement gap this file exists to close. No cmake, no build: it reads
-# preflight.sh's and the submodule CMakeLists.txt's own text.
+# Losing any of that -- a -Werror leg dropping BUILD_TESTS=ON, any of the
+# doctest, thread-repro or bench executables losing its warning flags, or
+# wescene-renderer / standalone_view never getting warn_opts wired back in
+# -- would silently reopen the measurement gap this file exists to close.
+# No cmake, no build: it reads preflight.sh's and the submodule
+# CMakeLists.txt's own text.
 #
 #   tools/scripts/tests/test-werror-full-tree.sh
 #
@@ -107,6 +108,20 @@ elif [[ "$scenescript_line" != *"wek_warn_opts"* ]]; then
     ok=0; detail="scenescript_tests's target_compile_options call doesn't reference wek_warn_opts: $scenescript_line"
 fi
 check "scenescript_tests_has_wek_warn_opts" "$ok" "$detail"
+
+# 3b. backend_scene_thread_tests and backend_scene_benches build inside the
+#     same -Werror gate but had no target_compile_options call, so they were
+#     compiled with no warning flags at all. Each must apply warn_opts.
+for target in backend_scene_thread_tests backend_scene_benches; do
+    ok=1; detail=""
+    line="$(grep -n "target_compile_options($target PRIVATE" "$TEST_CMAKE" || true)"
+    if [[ -z "$line" ]]; then
+        ok=0; detail="no target_compile_options($target PRIVATE ...) call in $TEST_CMAKE"
+    elif [[ "$line" != *'${warn_opts}'* ]]; then
+        ok=0; detail="$target's target_compile_options call doesn't reference warn_opts: $line"
+    fi
+    check "${target}_has_warn_opts" "$ok" "$detail"
+done
 
 # 4. src/CMakeLists.txt must apply warn_opts to the add_library(${PROJECT_NAME}
 #    ...) target (wescene-renderer) -- every sibling library under src/

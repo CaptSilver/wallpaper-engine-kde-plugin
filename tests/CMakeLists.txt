@@ -60,12 +60,20 @@ endif()
 # leg) still declares the option.  Mirrors how FetchMull.cmake is referenced.
 include(${CMAKE_CURRENT_SOURCE_DIR}/../src/backend_scene/cmake/WekSanitize.cmake)
 
+# ── pkg-config prefix handling ────────────────────────────────────────────────
+# mpv/lz4 in a non-default prefix must reach the compile and link lines.
+add_test(NAME cmake_pkgconfig_prefix
+    COMMAND ${CMAKE_COMMAND}
+        -DREPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/..
+        -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/pkgconfig_prefix
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/../src/backend_scene/src/Test/test_PkgConfigPrefix.cmake)
+
 # ── FileHelper unit tests ──────────────────────────────────────────────────────
 # FileHelper::generateThumbnail uses ThumbnailGrabber (libmpv) when WEKDE_HAS_MPV
 # is defined; otherwise it stubs to thumbnailReady(ok=false). CI without
 # libmpv-devel still builds and exercises every other FileHelper code path.
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(FHMPV mpv)
+pkg_check_modules(FHMPV IMPORTED_TARGET mpv)
 
 if(FHMPV_FOUND)
     message(STATUS "libmpv found — building tst_filehelper with thumbnail support (WEKDE_HAS_MPV)")
@@ -78,11 +86,9 @@ if(FHMPV_FOUND)
     target_include_directories(tst_filehelper PRIVATE
         ${WEKDE_SRC_DIR}
         ${WEKDE_SRC_DIR}/backend_mpv
-        ${FHMPV_INCLUDE_DIRS}
         ${WEKDE_RENDERER_HEADER_DIRS})
     target_link_libraries(tst_filehelper PRIVATE
-        Qt6::Core Qt6::Test ${FHMPV_LIBRARIES})
-    target_compile_options(tst_filehelper PRIVATE ${FHMPV_CFLAGS_OTHER})
+        Qt6::Core Qt6::Test PkgConfig::FHMPV)
     target_compile_definitions(tst_filehelper PRIVATE WEKDE_HAS_MPV)
 else()
     message(STATUS "libmpv not found — building tst_filehelper without thumbnail support")
@@ -317,18 +323,16 @@ endif()
 find_package(Qt6 COMPONENTS Gui Quick QUIET)
 find_package(PkgConfig QUIET)
 if(Qt6Gui_FOUND AND Qt6Quick_FOUND AND PkgConfig_FOUND)
-    pkg_check_modules(MPV mpv)
+    pkg_check_modules(MPV IMPORTED_TARGET mpv)
     if(MPV_FOUND)
         add_executable(tst_mpvbackend
             tst_mpvbackend.cpp
             ${WEKDE_SRC_DIR}/backend_mpv/MpvBackend.cpp
         )
         target_include_directories(tst_mpvbackend PRIVATE
-            ${WEKDE_SRC_DIR}/backend_mpv
-            ${MPV_INCLUDE_DIRS})
+            ${WEKDE_SRC_DIR}/backend_mpv)
         target_link_libraries(tst_mpvbackend PRIVATE
-            Qt6::Core Qt6::Test Qt6::Gui Qt6::Quick ${MPV_LIBRARIES})
-        target_compile_options(tst_mpvbackend PRIVATE ${MPV_CFLAGS_OTHER})
+            Qt6::Core Qt6::Test Qt6::Gui Qt6::Quick PkgConfig::MPV)
         if(COVERAGE)
             target_compile_options(tst_mpvbackend PRIVATE ${_cov_compile_flags})
             target_link_options(tst_mpvbackend PRIVATE ${_cov_link_flags})
@@ -352,11 +356,9 @@ if(Qt6Gui_FOUND AND Qt6Quick_FOUND AND PkgConfig_FOUND)
         target_include_directories(tst_thumbnail_grabber PRIVATE
             ${WEKDE_SRC_DIR}
             ${WEKDE_SRC_DIR}/backend_mpv
-            ${MPV_INCLUDE_DIRS}
             ${WEKDE_RENDERER_HEADER_DIRS})
         target_link_libraries(tst_thumbnail_grabber PRIVATE
-            Qt6::Core Qt6::Test Qt6::Gui ${MPV_LIBRARIES})
-        target_compile_options(tst_thumbnail_grabber PRIVATE ${MPV_CFLAGS_OTHER})
+            Qt6::Core Qt6::Test Qt6::Gui PkgConfig::MPV)
         target_compile_definitions(tst_thumbnail_grabber PRIVATE WEKDE_HAS_MPV)
         if(COVERAGE)
             target_compile_options(tst_thumbnail_grabber PRIVATE ${_cov_compile_flags})

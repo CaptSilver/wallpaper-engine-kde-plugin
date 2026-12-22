@@ -4,7 +4,7 @@ find_package(Qt${QT_MAJOR_VERSION} COMPONENTS Gui Quick REQUIRED)
 include_directories(${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS})
 
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(MPV REQUIRED mpv)
+pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
 
 set(CMAKE_AUTOMOC ON) 
 set(CMAKE_AUTORCC ON) 
@@ -21,7 +21,7 @@ target_link_libraries(${PROJECT_NAME}
     Qt::Quick
 	Qt::Gui
 	# Qt::X11Extras
-	${MPV_LIBRARIES}
+	PkgConfig::MPV
 )
 target_include_directories(${PROJECT_NAME} PUBLIC .) #${INCLUDE_DIRECTORIES})
 # Warning + hardening flags for the video backend (linked into the plugin .so).

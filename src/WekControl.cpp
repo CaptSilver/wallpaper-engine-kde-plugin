@@ -23,6 +23,18 @@ QList<QPointer<QObject>>& controllerRegistry() {
     return registry;
 }
 
+// Process-wide: default-constructed instances (the ones QML creates, one per
+// screen).  When the instance that owns the D-Bus surface goes away, the first
+// still-unregistered one here takes over.  The registerOnSessionBus and
+// registerOnConnection factories are left out, so a throwaway object a test
+// builds with them cannot inherit the name.  createOnConnection is in on
+// purpose: it builds a standby instance like the QML-created ones, on an
+// injected connection.
+QList<QPointer<WekControl>>& takeoverCandidates() {
+    static QList<QPointer<WekControl>> candidates;
+    return candidates;
+}
+
 void broadcast(const char* method) {
     for (const QPointer<QObject>& ctrl : controllerRegistry())
         if (ctrl) QMetaObject::invokeMethod(ctrl, method, Qt::QueuedConnection);
@@ -41,6 +53,7 @@ WekControl::WekControl(QObject* parent): QObject(parent), m_bus(QDBusConnection:
     // this one goes silent — the slot bodies still no-op safely without
     // registration).  Also silent on environments without a session bus
     // (Bazzite distrobox).
+    takeoverCandidates().append(this);
     if (m_bus.isConnected()) registerOn(m_bus);
 }
 
@@ -61,7 +74,31 @@ WekControl::~WekControl() {
     // shared session-bus connection, so a non-owning secondary that released
     // it would kill the owner's control surface; Qt unregisters our own
     // exported node on QObject destruction anyway.
-    if (m_registered) m_bus.unregisterService(kServiceName);
+    takeoverCandidates().removeIf([this](const QPointer<WekControl>& p) {
+        return p.isNull() || p == this;
+    });
+    if (m_registered) {
+        m_bus.unregisterService(kServiceName);
+        // A surviving screen never retries on its own, so without this the
+        // name stays unowned until some new instance happens to be built.
+        // Queued: our object path is only unexported once this destructor has
+        // finished, and the successor's registerObject would fail before that.
+        for (const QPointer<WekControl>& cand : takeoverCandidates()) {
+            if (cand && ! cand->m_registered && cand->m_bus.isConnected()) {
+                QMetaObject::invokeMethod(
+                    cand.data(),
+                    [cand] {
+                        cand->takeOver();
+                    },
+                    Qt::QueuedConnection);
+                break;
+            }
+        }
+    }
+}
+
+void WekControl::takeOver() {
+    if (! m_registered) registerOn(m_bus);
 }
 
 WekControl* WekControl::registerOnSessionBus(QObject* parent) {
@@ -84,6 +121,13 @@ WekControl* WekControl::registerOnConnection(QDBusConnection bus, QObject* paren
         delete control;
         return nullptr;
     }
+    return control;
+}
+
+WekControl* WekControl::createOnConnection(QDBusConnection bus, QObject* parent) {
+    auto* control = new WekControl(parent, std::move(bus));
+    takeoverCandidates().append(control);
+    if (control->m_bus.isConnected()) control->registerOn(control->m_bus);
     return control;
 }
 

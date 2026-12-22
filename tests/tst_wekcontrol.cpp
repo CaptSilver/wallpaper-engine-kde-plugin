@@ -18,6 +18,7 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
@@ -146,6 +147,11 @@ private slots:
     void secondRegistrationFailsCleanly_whenBusReachable();
     void ownerDestruction_releasesServiceName_whenBusReachable();
     void losingInstanceDestruction_leavesOwnerRegistered_whenBusReachable();
+    void ownerDestruction_defaultConstructedLoserTakesOver_whenBusReachable();
+    void ownerDestruction_survivingInstanceTakesOverName();
+    void ownerDestruction_destroyedLoserIsNotPickedAsSuccessor();
+    void ownerDestruction_skipsCandidateOnDisconnectedBus();
+    void ownerDestruction_skipsCandidateThatAlreadyOwnsNameOnAnotherBus();
 
     // -- Q_CLASSINFO contract --------------------------------------
     void qClassInfo_dbusInterfaceName_isCorrect();
@@ -499,6 +505,139 @@ void TestWekControl::losingInstanceDestruction_leavesOwnerRegistered_whenBusReac
                          QStringLiteral("com.github.captsilver.WallpaperEngine"));
     QVERIFY(iface.isValid());
     delete owner;
+}
+
+void TestWekControl::ownerDestruction_defaultConstructedLoserTakesOver_whenBusReachable() {
+    // QML builds every per-screen instance with the default constructor, so
+    // that is the path that must join the hand-off list: when the owning
+    // screen goes away, the surviving one has to pick the name up.
+    if (! QDBusConnection::sessionBus().isConnected())
+        QSKIP("no session bus — distrobox without dbus-launch");
+    auto* owner = new WekControl;
+    if (! owner->isRegistered()) {
+        delete owner;
+        QSKIP("service already owned");
+    }
+    auto* loser = new WekControl;
+    QVERIFY(! loser->isRegistered());
+    delete owner;
+    QTRY_VERIFY(loser->isRegistered());
+    QVERIFY(QDBusConnection::sessionBus().interface()->isServiceRegistered(
+        QStringLiteral("com.github.captsilver.WallpaperEngine")));
+    delete loser;
+}
+
+namespace
+{
+// A private dbus-daemon, so the hand-off runs even when the session bus is
+// dead. Skips the calling test when the daemon cannot be started.
+struct PrivateBus {
+    QProcess daemon;
+    QString  name = QStringLiteral("tst_wekcontrol_private_bus");
+    bool     start() {
+        daemon.start(QStringLiteral("dbus-daemon"),
+                     { QStringLiteral("--session"),
+                       QStringLiteral("--nofork"),
+                       QStringLiteral("--print-address") });
+        if (! daemon.waitForStarted(3000) || ! daemon.waitForReadyRead(3000)) return false;
+        address = QString::fromUtf8(daemon.readLine()).trimmed();
+        return ! address.isEmpty();
+    }
+    QDBusConnection connect() { return QDBusConnection::connectToBus(address, name); }
+    ~PrivateBus() {
+        QDBusConnection::disconnectFromBus(name);
+        daemon.terminate();
+        daemon.waitForFinished(3000);
+    }
+    QString address;
+};
+
+bool nameOwned(QDBusConnection& bus) {
+    return bus.interface()->isServiceRegistered(
+        QStringLiteral("com.github.captsilver.WallpaperEngine"));
+}
+} // namespace
+
+void TestWekControl::ownerDestruction_survivingInstanceTakesOverName() {
+    PrivateBus pb;
+    if (! pb.start()) QSKIP("dbus-daemon not available");
+    auto bus = pb.connect();
+    QVERIFY(bus.isConnected());
+    auto* owner = WekControl::createOnConnection(bus);
+    QVERIFY(owner->isRegistered());
+    auto* loser = WekControl::createOnConnection(bus); // second screen
+    QVERIFY(! loser->isRegistered());
+    delete owner;
+    QTRY_VERIFY(loser->isRegistered());
+    QVERIFY(nameOwned(bus));
+    delete loser;
+    QVERIFY(! nameOwned(bus));
+}
+
+void TestWekControl::ownerDestruction_destroyedLoserIsNotPickedAsSuccessor() {
+    PrivateBus pb;
+    if (! pb.start()) QSKIP("dbus-daemon not available");
+    auto bus = pb.connect();
+    QVERIFY(bus.isConnected());
+    auto* owner = WekControl::createOnConnection(bus);
+    auto* gone  = WekControl::createOnConnection(bus);
+    auto* kept  = WekControl::createOnConnection(bus);
+    QVERIFY(owner->isRegistered());
+    delete gone;
+    delete owner;
+    QTRY_VERIFY(kept->isRegistered());
+    delete kept;
+    // Last instance gone: no queued call may outlive it.
+    QTest::qWait(20);
+    QVERIFY(! nameOwned(bus));
+}
+
+void TestWekControl::ownerDestruction_skipsCandidateOnDisconnectedBus() {
+    PrivateBus pb;
+    if (! pb.start()) QSKIP("dbus-daemon not available");
+    auto bus = pb.connect();
+    QVERIFY(bus.isConnected());
+    auto* owner = WekControl::createOnConnection(bus);
+    QVERIFY(owner->isRegistered());
+    const QString deadName = QStringLiteral("wek_dead");
+    auto          deadBus =
+        QDBusConnection::connectToBus(QStringLiteral("unix:path=/nonexistent"), deadName);
+    QVERIFY(! deadBus.isConnected());
+    // Sits between the owner and the loser: the hand-off must step over it.
+    auto* dead  = WekControl::createOnConnection(deadBus);
+    auto* loser = WekControl::createOnConnection(bus);
+    QVERIFY(! dead->isRegistered());
+    QVERIFY(! loser->isRegistered());
+    delete owner;
+    QTRY_VERIFY(loser->isRegistered());
+    QVERIFY(nameOwned(bus));
+    delete dead;
+    delete loser;
+    QDBusConnection::disconnectFromBus(deadName);
+}
+
+void TestWekControl::ownerDestruction_skipsCandidateThatAlreadyOwnsNameOnAnotherBus() {
+    PrivateBus pb1;
+    PrivateBus pb2;
+    pb2.name = QStringLiteral("tst_wekcontrol_private_bus_2");
+    if (! pb1.start() || ! pb2.start()) QSKIP("dbus-daemon not available");
+    auto bus1 = pb1.connect();
+    auto bus2 = pb2.connect();
+    QVERIFY(bus1.isConnected());
+    QVERIFY(bus2.isConnected());
+    auto* owner = WekControl::createOnConnection(bus1);
+    QVERIFY(owner->isRegistered());
+    // Already registered, on a different bus, and ahead of the real
+    // successor in the list: the hand-off must step over it.
+    auto* other = WekControl::createOnConnection(bus2);
+    QVERIFY(other->isRegistered());
+    auto* loser = WekControl::createOnConnection(bus1);
+    QVERIFY(! loser->isRegistered());
+    delete owner;
+    QTRY_VERIFY(loser->isRegistered());
+    QVERIFY(nameOwned(bus1));
+    delete other;
+    delete loser;
 }
 
 // -- Q_CLASSINFO contract ------------------------------------------------

@@ -46,8 +46,9 @@ public:
     // without a session bus.
     explicit WekControl(QObject* parent = nullptr);
 
-    // Hands the bus name back so the next plasmoid can take over after a
-    // screen unplug, wallpaper-plugin switch or containment re-create.
+    // Hands the bus name back after a screen unplug, wallpaper-plugin switch
+    // or containment re-create, and queues a takeover by a surviving
+    // default-constructed instance in this process, if there is one.
     ~WekControl() override;
 
     // Factory: registers on the session bus immediately. Returns nullptr if
@@ -61,6 +62,12 @@ public:
     // feedback_distrobox_dbus_launch_missing — neither dbus-launch nor
     // dbus-run-session ship in the Bazzite Fedora toolbox.
     static WekControl* registerOnConnection(QDBusConnection bus, QObject* parent = nullptr);
+
+    // Like the default constructor but on an injected connection: always
+    // returns an instance, which stands by as a takeover candidate when it
+    // loses the registration. Lets tests exercise the hand-off on a private
+    // bus.
+    static WekControl* createOnConnection(QDBusConnection bus, QObject* parent = nullptr);
 
     // True if the bus registration succeeded — and therefore whether this
     // instance is the one that must release the name.  False on
@@ -105,6 +112,10 @@ signals:
     void WallpaperChanged(const QString& workshopId, const QString& playlistId);
 
 private:
+    // Registers if this instance does not own the surface yet; run queued
+    // from the owner's destructor.
+    void takeOver();
+
     // Private constructor for the static factories.
     WekControl(QObject* parent, QDBusConnection bus);
 

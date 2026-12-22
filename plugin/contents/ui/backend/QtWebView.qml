@@ -475,8 +475,9 @@ Item {
 
             // The channel init script is Deferred; the page shim is the one
             // script that has to run early, at DocumentCreation, so the history
-            // wrappers exist before the page's own scripts. A page loaded by
-            // file URL has no inline copy of it.
+            // wrappers and wallpaperRegisterAudioListener exist before the
+            // page's own scripts. A page loaded by file URL has no inline
+            // copy of it.
             userScripts.insert([
                 {
                     worldId: WebEngineScript.MainWorld,
@@ -487,17 +488,11 @@ Item {
                 {
                     worldId: WebEngineScript.MainWorld,
                     injectionPoint: WebEngineScript.Deferred,
-                    // Audio listener + QWebChannel + channel init.
+                    // QWebChannel + channel init. The audio listener
+                    // registration lives in the page shim, so it exists
+                    // before the page's own scripts.
                     name: "WallpaperEngineInit",
                     sourceCode: `
-                        // Audio listener registration (available for wallpapers that
-                        // call wallpaperRegisterAudioListener before QWebChannel connects)
-                        window.wallpaperRegisterAudioListener = function(listener) {
-                            if(window.wpeQml)
-                                window.wpeQml.sigAudio.connect(listener);
-                            else
-                                window.wallpaperRAed = listener;
-                        };
                     ` + webItem.qwebChannelJs + `
                         console.log('[WEK] Deferred script running, QWebChannel=' + typeof QWebChannel);
                         new QWebChannel(qt.webChannelTransport, function(channel) {
@@ -505,8 +500,9 @@ Item {
                             window.wpeQml = channel.objects.wpeQml;
                             var wpeQml = window.wpeQml;
                             var propertyListener = window.wallpaperPropertyListener;
-                            if(window.wallpaperRAed)
-                                wpeQml.sigAudio.connect(window.wallpaperRAed);
+                            (window.__wekAudioListeners || []).forEach(function(l) {
+                                wpeQml.sigAudio.connect(l);
+                            });
                             if(propertyListener) {
                                 if(propertyListener.applyGeneralProperties)
                                     wpeQml.sigGeneralProperties.connect(propertyListener.applyGeneralProperties);

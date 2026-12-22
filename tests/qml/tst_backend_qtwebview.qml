@@ -164,6 +164,22 @@ TestCase {
         compare(shim.sourceCode, "<<shim-stub>>");
     }
 
+    function test_channelInit_connectsQueuedAudioListeners() {
+        // The shim owns wallpaperRegisterAudioListener; the deferred init
+        // script must not redefine it (that would replace the early function
+        // and drop queued listeners) and must connect every queued listener.
+        const wev = _findWebEngineView();
+        verify(wev !== null);
+        let init = null;
+        for (const sc of wev._insertedScripts)
+            if (sc.name === "WallpaperEngineInit") init = sc;
+        verify(init !== null, "channel init script must be registered");
+        verify(init.sourceCode.indexOf("__wekAudioListeners") >= 0);
+        verify(init.sourceCode.indexOf("sigAudio.connect") >= 0);
+        verify(init.sourceCode.indexOf("window.wallpaperRegisterAudioListener =") < 0);
+        verify(init.sourceCode.indexOf("wallpaperRegisterAudioListener=") < 0);
+    }
+
     function test_play_pause_togglePausedFlag() {
         // play()  → web.paused = false  (QtWebView.qml:289-291)
         // pause() → web.paused = true   (QtWebView.qml:292-295)

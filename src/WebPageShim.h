@@ -39,6 +39,13 @@ inline bool fitsDataUrl(QByteArrayView utf8) {
 // run before the page's own scripts (Angular and friends route on load). The
 // guard keeps it from wrapping twice when a page gets it inline and as a user
 // script.
+//
+// It also defines window.wallpaperRegisterAudioListener. Wallpaper Engine has
+// it before any page script runs and pages call it from their first inline
+// script; a page that finds it missing throws. The QWebChannel bridge only
+// connects later, so listeners are queued in window.__wekAudioListeners and
+// the channel init connects each one. A listener registered after that
+// connects at once.
 inline QString pageShimSource() {
     return QStringLiteral(
         "(function(){"
@@ -62,6 +69,11 @@ inline QString pageShimSource() {
         "history.pushState=function(){"
         "try{return oP.apply(this,arguments)}"
         "catch(e){if(e.name!=='SecurityError')throw e}"
+        "};"
+        "window.__wekAudioListeners=[];"
+        "window.wallpaperRegisterAudioListener=function(l){"
+        "window.__wekAudioListeners.push(l);"
+        "if(window.wpeQml)window.wpeQml.sigAudio.connect(l)"
         "}"
         "})();");
 }

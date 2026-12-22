@@ -237,6 +237,65 @@ private slots:
         }
     }
 
+    // Real Wallpaper Engine has wallpaperRegisterAudioListener before any page
+    // script runs, and pages call it from their first inline script. Without it
+    // the page throws; with the shim it exists at load time and every listener
+    // registered before the QWebChannel connects is queued, not just the last.
+    void directLoad_firstInlineScript_registersAudioListeners() {
+        const QString    dir  = dirFor("c6");
+        const QByteArray page = "<!DOCTYPE html><html><head><title>t</title></head><body><script>"
+                                "var t=typeof window.wallpaperRegisterAudioListener;"
+                                "if(t==='function'){"
+                                "window.wallpaperRegisterAudioListener(function(){});"
+                                "window.wallpaperRegisterAudioListener(function(){});}"
+                                "document.title=t+' '+(window.__wekAudioListeners"
+                                "?window.__wekAudioListeners.length:-1);"
+                                "</script></body></html>";
+        QVERIFY(writeFile(dir + "/index.html", page));
+        const QString url = QUrl::fromLocalFile(dir + "/index.html").toString();
+
+        {
+            QVariantMap             p { { "pageUrl", url } };
+            QScopedPointer<QObject> view(makeView("t-page-c6-control", dir, p));
+            QVERIFY(view);
+            waitStatus(view.data(), kLoadSucceeded);
+            if (QTest::currentTestFailed()) return;
+            QCOMPARE(probeUntil(view.data(), "undefined"), QStringLiteral("undefined -1"));
+        }
+        {
+            QVariantMap             p { { "pageUrl", url }, { "shimJs", wekde::pageShimSource() } };
+            QScopedPointer<QObject> view(makeView("t-page-c6-shim", dir, p));
+            QVERIFY(view);
+            waitStatus(view.data(), kLoadSucceeded);
+            if (QTest::currentTestFailed()) return;
+            QCOMPARE(probeUntil(view.data(), "function"), QStringLiteral("function 2"));
+        }
+    }
+
+    // A listener registered after the channel is up connects at once, and is
+    // still queued.
+    void directLoad_lateAudioListener_connectsImmediately() {
+        const QString    dir  = dirFor("c7");
+        const QByteArray page = "<!DOCTYPE html><html><head><title>t</title></head><body><script>"
+                                "var n=0;"
+                                "window.wpeQml={sigAudio:{connect:function(){n++}}};"
+                                "var t=typeof window.wallpaperRegisterAudioListener;"
+                                "if(t==='function')window.wallpaperRegisterAudioListener("
+                                "function(){});"
+                                "document.title=t+' '+n+' '+(window.__wekAudioListeners"
+                                "?window.__wekAudioListeners.length:-1);"
+                                "</script></body></html>";
+        QVERIFY(writeFile(dir + "/index.html", page));
+        const QString url = QUrl::fromLocalFile(dir + "/index.html").toString();
+
+        QVariantMap             p { { "pageUrl", url }, { "shimJs", wekde::pageShimSource() } };
+        QScopedPointer<QObject> view(makeView("t-page-c7-shim", dir, p));
+        QVERIFY(view);
+        waitStatus(view.data(), kLoadSucceeded);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(probeUntil(view.data(), "function"), QStringLiteral("function 1 1"));
+    }
+
     // The sandbox still holds on the direct path: a sibling file inside the
     // wallpaper dir can be read, one outside it cannot.
     void directLoad_fileOutsideBaseDir_blocked() {

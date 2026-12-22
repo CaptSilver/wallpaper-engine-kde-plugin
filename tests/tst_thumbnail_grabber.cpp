@@ -83,6 +83,34 @@ private slots:
         QVERIFY(img.height() > 0);
     }
 
+    // two_color_step.webm is solid red for the first 0.5 s, then solid blue.
+    // The captured frame must come from the requested position, never from
+    // the start of the file.
+    void grab_capturesFrameAtRequestedPosition() {
+        QTemporaryDir d;
+        QVERIFY(d.isValid());
+        const QString in = QFINDTESTDATA("fixtures/two_color_step.webm");
+        if (! QFileInfo::exists(in)) QSKIP("fixtures/two_color_step.webm missing");
+
+        ThumbnailGrabber grabber;
+        const QString    late = d.filePath("late.jpg");
+        QVERIFY(grabber.grab(in, late, /*atSeconds=*/1.0));
+        const QImage lateImg(late);
+        QVERIFY(! lateImg.isNull());
+        const QColor lateColor = lateImg.pixelColor(lateImg.width() / 2, lateImg.height() / 2);
+        QVERIFY2(lateColor.blue() > 150 && lateColor.red() < 100, qPrintable(lateColor.name()));
+
+        // An early position must still land on the first colour, so the late
+        // result above is not just "always the last frame".
+        ThumbnailGrabber earlyGrabber;
+        const QString    early = d.filePath("early.jpg");
+        QVERIFY(earlyGrabber.grab(in, early, /*atSeconds=*/0.1));
+        const QImage earlyImg(early);
+        QVERIFY(! earlyImg.isNull());
+        const QColor earlyColor = earlyImg.pixelColor(earlyImg.width() / 2, earlyImg.height() / 2);
+        QVERIFY2(earlyColor.red() > 150 && earlyColor.blue() < 100, qPrintable(earlyColor.name()));
+    }
+
     void grab_rejectsMissingInput() {
         QTemporaryDir    d;
         const QString    out = d.filePath("thumb.jpg");
@@ -118,10 +146,10 @@ private slots:
         QVERIFY(sinkContains("END_FILE during load"));
     }
 
-    // Seek absolute past the end of the clip → libmpv may emit END_FILE
-    // during the seek wait.  Either path inside the seek loop is acceptable
-    // (END_FILE return-false OR PLAYBACK_RESTART success), but the test
-    // pushes the seek-loop branch where it can land the END_FILE path.
+    // A start time past the end of the clip → libmpv may emit END_FILE while
+    // waiting for the restart at the start position.  Either outcome is
+    // acceptable (END_FILE return-false OR PLAYBACK_RESTART success); the test
+    // just drives the wait loop with an out-of-range start.
     void grab_seekPastEnd_returnsFalseOrSilent() {
         QTemporaryDir d;
         QVERIFY(d.isValid());
@@ -134,7 +162,7 @@ private slots:
         // END_FILE — both end in grab() returning a boolean we don't crash on.
         const bool ok = grabber.grab(in, out, /*atSeconds=*/100.0);
         // We don't strictly require a particular return value: some libmpv
-        // builds clamp the seek and capture the last frame (returning true);
+        // builds clamp the start and capture the last frame (returning true);
         // others emit END_FILE and return false.  We only verify no crash
         // and consistency between the bool result and the file presence.
         if (ok) {
@@ -142,7 +170,7 @@ private slots:
             QVERIFY(QFileInfo(out).size() > 0);
         } else {
             // Site #9 OR #10 fired — accept either "END_FILE during seek"
-            // (libmpv refuses the past-end seek) or "seek timeout"
+            // (libmpv refuses the past-end start) or "seek timeout"
             // (PLAYBACK_RESTART never arrives within budget). Some libmpv
             // builds also fall through the file-existence check, so accept
             // the screenshot-missing variant too.
@@ -151,17 +179,17 @@ private slots:
         }
     }
 
-    // F16: on a seek timeout (no MPV_EVENT_PLAYBACK_RESTART within budget),
-    // grab() must return false BEFORE running screenshot-to-file — otherwise a
+    // On a timeout (no MPV_EVENT_PLAYBACK_RESTART within budget), grab() must
+    // return false BEFORE running screenshot-to-file — otherwise a
     // wrong-position (typically t=0) frame is cached and reported as success.
-    // The directly-observable consequence of the new `if (!seeked) return
-    // false;` guard: when ok==false, no output file was written.
+    // The directly-observable consequence of the `if (!seeked) return false;`
+    // guard: when ok==false, no output file was written.
     //
-    // We push the seek-timeout/END-without-restart branch via a past-end
-    // absolute seek. Some libmpv builds clamp the seek and emit
+    // We push the timeout/END-without-restart branch via a past-end `start`
+    // option. Some libmpv builds clamp the start and emit
     // PLAYBACK_RESTART (ok==true, the existing happy path); on those this
     // assertion is vacuously satisfied but still correct. On builds that take
-    // the false branch, it locks in "no file on a failed seek".
+    // the false branch, it locks in "no file when the start is never reached".
     void grab_seekPastEndNeverCapturesT0Frame() {
         QTemporaryDir d;
         QVERIFY(d.isValid());

@@ -71,6 +71,14 @@ bool ThumbnailGrabber::grab(const QString& videoPath, const QString& outPath, do
     const QByteArray op = outPath.toUtf8();
     const QByteArray ts = QByteArray::number(atSeconds, 'f', 3);
 
+    // Start playback at the target instead of loading from 0 and seeking
+    // afterwards: mpv emits one PLAYBACK_RESTART for the initial start and one
+    // per seek, so with a separate seek the first restart seen could be the
+    // initial one and the screenshot would show frame 0.  With "start" set the
+    // only restart after FILE_LOADED is the one at the requested position.
+    // hr-seek (default) keeps an absolute start frame-exact.
+    if (! applyMpvOption(d->mpv, "start", ts.constData())) return false;
+
     const char* loadcmd[] = { "loadfile", vp.constData(), "replace", nullptr };
     if (mpv_command(d->mpv, loadcmd) < 0) {
         qWarning() << "ThumbnailGrabber: loadfile mpv_command failed for" << videoPath;
@@ -95,14 +103,7 @@ bool ThumbnailGrabber::grab(const QString& videoPath, const QString& outPath, do
         return false;
     }
 
-    const char* seekcmd[] = { "seek", ts.constData(), "absolute", "exact", nullptr };
-    if (mpv_command(d->mpv, seekcmd) < 0) {
-        qWarning() << "ThumbnailGrabber: seek mpv_command failed for" << videoPath
-                   << "at t=" << atSeconds;
-        return false;
-    }
-
-    // Wait for seek to complete.
+    // Wait for playback to (re)start at the requested position.
     bool seeked = false;
     for (int i = 0; i < 50 && ! seeked; i++) {
         mpv_event* ev = mpv_wait_event(d->mpv, 0.1);
@@ -113,7 +114,7 @@ bool ThumbnailGrabber::grab(const QString& videoPath, const QString& outPath, do
             return false;
         }
     }
-    // Seek timed out without a PLAYBACK_RESTART — bail rather than screenshot a
+    // No PLAYBACK_RESTART arrived — bail rather than screenshot a
     // wrong-position (typically t=0) frame and falsely report success.
     if (! seeked) {
         qWarning() << "ThumbnailGrabber: seek timeout (>5s, no PLAYBACK_RESTART) for" << videoPath;

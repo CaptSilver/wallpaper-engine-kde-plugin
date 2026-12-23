@@ -527,7 +527,7 @@ void TestMpvBackend::destroy_after_brief_lifetime_is_safe() {
     QVERIFY(t.elapsed() < 10000); // 32 × <300 ms each at the loose end
 }
 
-// UI4.3: status() must return the cached m_lastStatus that refreshStatus
+// status() must return the cached m_lastStatus that refreshStatus
 // maintains from observed mpv property events — not issue sync mpv_get_property
 // reads on every call. Drive a transition through refreshStatus, then assert
 // status() reflects the cached value (mpv has not seen any setProperty, so a
@@ -545,7 +545,7 @@ void TestMpvBackend::status_reflectsRefreshStatusCache_noSyncReads() {
 }
 
 // status() must be idempotent across many calls — the cache, not a sync
-// read, drives the value. Without UI4.3, repeated mpv getProperty pairs
+// read, drives the value. Without the cache, repeated mpv getProperty pairs
 // would compound observed-property event-loop pressure for QML bindings
 // that read `status` reactively.
 void TestMpvBackend::status_returnsCachedValueAcrossManyCalls() {

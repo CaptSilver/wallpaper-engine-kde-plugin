@@ -23,7 +23,7 @@ public:
 
     void resetUnderlying();
 
-    // UI4.2: granular wrappers around QAbstractItemModel's protected begin/end
+    // Granular wrappers around QAbstractItemModel's protected begin/end
     // signal API. PlaylistManager calls these around in-memory item mutations
     // so QML views preserve scroll + currentIndex + animations across
     // single-row CRUD instead of forcing a full delegate rebuild.

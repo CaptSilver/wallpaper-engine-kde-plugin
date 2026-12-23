@@ -85,7 +85,7 @@ private slots:
         QVERIFY(! id.isEmpty());
         QCOMPARE(mgr.playlists().size(), 1);
         QCOMPARE(mgr.playlists().first().name, QString("Morning rotation"));
-        // UI4.1: persist is debounced; flush so the on-disk assertion below
+        // Persist is debounced; flush so the on-disk assertion below
         // sees the playlist we just created.
         mgr.flushPersistForTest();
 
@@ -157,7 +157,7 @@ private slots:
         const QString          id = mgr.createPlaylist("To delete");
         mgr.deletePlaylist(id);
         QVERIFY(mgr.playlists().isEmpty());
-        // UI4.1: flush so the on-disk assertion sees the delete.
+        // Flush so the on-disk assertion sees the delete.
         mgr.flushPersistForTest();
 
         QFile f(path);
@@ -1118,7 +1118,7 @@ private slots:
         QVERIFY(! mgr.playlistContains("not-a-playlist", "wp-A"));
     }
 
-    // UI4.1: persist() now wraps in a 250ms QTimer debounce so CRUD bursts
+    // persist() runs behind a 250ms QTimer debounce so CRUD bursts
     // (drag-reorder calling moveItem N times) collapse to a single
     // atomicWriteJson at the end of the burst. The mutators call
     // schedulePersist(); flushPersist() fires on the timer + the dtor +
@@ -1131,10 +1131,10 @@ private slots:
     void persistDebounce_addItemDoesNotWriteSync() {
         const QString          path = playlistsJsonPath();
         wekde::PlaylistManager mgr;
-        // ctor's load() runs persist() once for the fresh-file path (init
-        // sync path stays sync per spec). Attach spy AFTER ctor and create
-        // a fresh playlist — the persisted signal for the schedulePersist
-        // path must NOT fire synchronously.
+        // The ctor's load() writes the fresh file by calling persist() directly, not
+        // schedulePersist(), so that write has already happened. Attach the spy AFTER the ctor
+        // and create a fresh playlist: the persisted signal for the schedulePersist path must
+        // NOT fire synchronously.
         QSignalSpy spy(&mgr, &wekde::PlaylistManager::persisted);
 
         const QString id = mgr.createPlaylist("Debounce");
@@ -1190,7 +1190,7 @@ private slots:
         QCOMPARE(items.size(), 1);
     }
 
-    // UI4.2: single-row mutators must emit granular row signals
+    // Single-row mutators must emit granular row signals
     // (rowsInserted, rowsRemoved, rowsMoved) instead of beginResetModel /
     // endResetModel. The reset-model signal forces the QML view to discard
     // and rebuild every delegate — losing scroll position, selection, and
@@ -1519,7 +1519,7 @@ private slots:
     // cfg_PlaylistsReloadSeq. Every CRUD path (create / rename / setMode
     // / setIntervalMin / addItem / removeItem / moveItem / delete) routes
     // through persist() → at least one persisted() emit per op.
-    // UI4.1: persist is now debounced; flush after each mutator so the
+    // persist() is debounced; flush after each mutator so the
     // signal fires synchronously for assertion.
     void persisted_emittedAfterEveryCrud() {
         wekde::PlaylistManager mgr;

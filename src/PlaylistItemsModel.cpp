@@ -47,8 +47,10 @@ void PlaylistItemsModel::beginRemoveRow(int row) { beginRemoveRows(QModelIndex()
 void PlaylistItemsModel::endRemoveRow() { endRemoveRows(); }
 
 void PlaylistItemsModel::beginMoveRow(int fromRow, int toRow) {
-    // beginMoveRows: destinationRow = toRow + 1 for forward moves; = toRow
-    // for backward moves. See PlaylistsModel::beginMoveRow for details.
+    // QAbstractItemModel::beginMoveRows wants destinationRow to be the row
+    // AFTER the target for forward moves (fromRow < toRow), and toRow for
+    // backward moves. Keeping the off-by-one here lets callers pass the
+    // natural (from, to).
     const int dest = (fromRow < toRow) ? toRow + 1 : toRow;
     beginMoveRows(QModelIndex(), fromRow, fromRow, QModelIndex(), dest);
 }

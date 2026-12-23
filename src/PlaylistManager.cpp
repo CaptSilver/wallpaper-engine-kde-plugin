@@ -28,11 +28,10 @@ PlaylistManager::PlaylistManager(QObject* parent)
     : QObject(parent), m_listModel(new PlaylistsModel(this, this)) {
     m_timer.setSingleShot(true);
     QObject::connect(&m_timer, &QTimer::timeout, this, &PlaylistManager::onTimerTick);
-    // UI4.1: 250ms debounce around persist(). Interval picked as the spec
-    // default — short enough that the post-drag write feels instantaneous to
-    // the user, long enough that a 50-step drag-reorder (30-100ms between
-    // moveItem calls) collapses to one write rather than 50. Profile-aware
-    // tuning remains an open question (see specs/UI4 Phase 3.1).
+    // 250ms debounce around persist(): short enough that the post-drag
+    // write feels instantaneous to the user, long enough that a 50-step
+    // drag-reorder (30-100ms between moveItem calls) collapses to one
+    // write rather than 50. The interval is not tuned per profile.
     m_persistDebounceTimer.setSingleShot(true);
     m_persistDebounceTimer.setInterval(250);
     QObject::connect(
@@ -55,7 +54,7 @@ PlaylistManager::PlaylistManager(QObject* parent)
     rearmFileWatch();
 }
 
-// UI4.1: dtor flushes any pending debounced write so a mutation made within
+// Dtor flushes any pending debounced write so a mutation made within
 // 250ms of destruction (e.g. a shutdown right after the user edits a playlist)
 // is not lost.
 PlaylistManager::~PlaylistManager() { flushPersist(); }
@@ -274,14 +273,14 @@ void PlaylistManager::onWatchedPathChanged() {
     reloadFrom(disk);
 }
 
-// UI4.1: mark a write pending and (re)start the 250ms debounce. Calls in
+// Mark a write pending and (re)start the 250ms debounce. Calls in
 // quick succession just slide the window — only the final flushPersist runs.
 void PlaylistManager::schedulePersist() {
     m_persistPending = true;
     m_persistDebounceTimer.start();
 }
 
-// UI4.1: synchronous flush. Drains the pending flag and writes once via
+// Synchronous flush. Drains the pending flag and writes once via
 // persist(). Safe to call when nothing is pending (no-op).
 void PlaylistManager::flushPersist() {
     if (! m_persistPending) return;
@@ -299,7 +298,7 @@ void PlaylistManager::rebuildIndex() {
     emit playlistsChanged();
 }
 
-// UI4.2: like rebuildIndex but DOES NOT touch the view models. Callers that
+// Like rebuildIndex but DOES NOT touch the view models. Callers that
 // have already emitted granular row signals (begin/end) around the mutation
 // only need the internal id->row map refreshed. Mirrors rebuildIndex except
 // it omits the model reset + playlistsChanged emit (callers emit their own
@@ -347,7 +346,7 @@ QString PlaylistManager::createPlaylist(const QString& name) {
     pl.intervalMin = 15;
     pl.created     = QDateTime::currentSecsSinceEpoch();
     pl.modified    = pl.created;
-    // UI4.2: begin-mutate-end sequence so the QML view inserts the new row
+    // Begin-mutate-end sequence so the QML view inserts the new row
     // delegate in place instead of rebuilding every delegate (resetUnderlying
     // path lost scroll position + selection state).
     const int newRow = m_playlists.size();
@@ -364,7 +363,7 @@ bool PlaylistManager::deletePlaylist(const QString& id) {
     auto it = m_indexById.constFind(id);
     if (it == m_indexById.constEnd()) return false;
     if (m_activeId == id) deactivate();
-    // UI4.2: begin-mutate-end so the view animates the single row out instead
+    // Begin-mutate-end so the view animates the single row out instead
     // of discarding every delegate. The internal id->row map is rebuilt by
     // rebuildIdIndexOnly (no view reset). emit playlistsChanged after end so
     // the listeners see the deletion via the granular signal first.
@@ -429,7 +428,7 @@ bool PlaylistManager::addItem(const QString& playlistId, const QString& workshop
     if (! pl) return false;
     PlaylistItem it;
     it.workshopId = workshopId;
-    // UI4.2: begin-mutate-end on the items model so the new row is appended
+    // Begin-mutate-end on the items model so the new row is appended
     // in place. The playlist row in m_listModel is dataChanged (itemCount
     // role bumped) — no row reset there either.
     const int newRow = static_cast<int>(pl->items.size());
@@ -446,7 +445,7 @@ bool PlaylistManager::addItem(const QString& playlistId, const QString& workshop
 bool PlaylistManager::removeItem(const QString& playlistId, int index) {
     auto* pl = findPlaylist(playlistId);
     if (! pl || index < 0 || index >= pl->items.size()) return false;
-    // UI4.2: begin-mutate-end so the view animates the row out.
+    // Begin-mutate-end so the view animates the row out.
     auto* items = m_itemsModels.value(playlistId);
     if (items) items->beginRemoveRow(index);
     pl->items.removeAt(index);
@@ -463,7 +462,7 @@ bool PlaylistManager::moveItem(const QString& playlistId, int fromIdx, int toIdx
     if (fromIdx < 0 || fromIdx >= pl->items.size()) return false;
     if (toIdx < 0 || toIdx >= pl->items.size()) return false;
     if (fromIdx == toIdx) return true;
-    // UI4.2: begin-mutate-end so the view animates the row move (preserving
+    // Begin-mutate-end so the view animates the row move (preserving
     // selection + scroll) instead of discarding every delegate. The wrapper
     // handles the Qt destinationRow off-by-one (toRow+1 for forward moves).
     auto* items = m_itemsModels.value(playlistId);

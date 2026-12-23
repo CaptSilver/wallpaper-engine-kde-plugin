@@ -203,7 +203,7 @@ private:
     void rearmFileWatch();
     void onWatchedPathChanged();
     void reloadFrom(const DiskRead& disk);
-    // UI4.1: schedule a debounced persist() (250ms single-shot). Each CRUD
+    // Schedule a debounced persist() (250ms single-shot). Each CRUD
     // mutator calls this instead of persist() so drag-burst reorders collapse
     // to a single atomicWriteJson at the end of the burst.
     void schedulePersist();
@@ -212,7 +212,7 @@ private:
     // nothing is pending (early-returns).
     void flushPersist();
     void rebuildIndex();
-    // UI4.2: like rebuildIndex but skips the view-model reset + playlistsChanged
+    // Like rebuildIndex but skips the view-model reset + playlistsChanged
     // emit. Used by deletePlaylist after the granular beginRemoveRow signal so
     // the internal id->row map stays consistent without forcing a view rebuild.
     void rebuildIdIndexOnly();
@@ -234,7 +234,7 @@ private:
     qint64              m_lastArmEpochMs = 0;
     bool                m_editorMode     = false;
 
-    // UI4.1: 250ms single-shot debounce around persist(). m_persistPending
+    // 250ms single-shot debounce around persist(). m_persistPending
     // tracks whether a flush is scheduled; restart() on each schedulePersist
     // call slides the window forward, so a drag-reorder burst (N moveItem
     // calls in tight succession) collapses to exactly one disk write.

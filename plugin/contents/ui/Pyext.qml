@@ -130,16 +130,10 @@ Item {
     function watch_wallpaper_dir(path)    { fileHelper.watchWallpaperDir(path); }
     function unwatch_all_wallpaper_dirs() { fileHelper.unwatchAllWallpaperDirs(); }
 
-    // Cache GC + quota helpers. These three are SYNCHRONOUS on the C++ side —
-    // a full recursive stat walk of the cache tree on the calling thread. Fine
-    // from the settings dialog, not from the wallpaper item: use
+    // Cache GC + quota helpers. enforce_cache_quota_force is SYNCHRONOUS on the
+    // C++ side — a full recursive stat walk of the cache tree on the calling
+    // thread. Fine from the settings dialog, not from the wallpaper item: use
     // request_cache_gc there.
-    function prune_orphan_thumbnails(cacheRoot, installedDirs, videoDirs) {
-        return fileHelper.pruneOrphanThumbnails(cacheRoot, installedDirs || [], videoDirs || []);
-    }
-    function enforce_cache_quota(roots, quotaBytes) {
-        return fileHelper.enforceCacheQuota(roots || [], quotaBytes);
-    }
     function enforce_cache_quota_force(roots, quotaBytes) {
         return fileHelper.enforceCacheQuotaForce(roots || [], quotaBytes);
     }

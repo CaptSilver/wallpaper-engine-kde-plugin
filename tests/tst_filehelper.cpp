@@ -2511,8 +2511,8 @@ private slots:
         QVERIFY(QFile::exists(thumbDir + "/keep.jpg"));
     }
 
-    // ── enforceCacheQuota (LRU eviction) ─────────────────────────────────────
-    void enforceCacheQuota_zeroIsUnlimited() {
+    // ── enforceCacheQuotaForce / sweepCacheQuota (LRU eviction) ──
+    void enforceCacheQuotaForce_zeroIsUnlimited() {
         const QString cacheRoot =
             QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/wekde-test-quota-Z";
         QDir().mkpath(cacheRoot);
@@ -2526,7 +2526,7 @@ private slots:
         QVERIFY(QFile::exists(cacheRoot + "/big.jpg"));
     }
 
-    void enforceCacheQuota_underQuotaIsNoOp() {
+    void enforceCacheQuotaForce_underQuotaIsNoOp() {
         const QString cacheRoot =
             QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/wekde-test-quota-U";
         QDir().mkpath(cacheRoot);
@@ -2540,7 +2540,7 @@ private slots:
         QVERIFY(QFile::exists(cacheRoot + "/small.jpg"));
     }
 
-    void enforceCacheQuota_keepsRecentEvictsOld() {
+    void enforceCacheQuotaForce_keepsRecentEvictsOld() {
         const QString cacheRoot =
             QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/wekde-test-quota-E";
         QDir().mkpath(cacheRoot);
@@ -2575,7 +2575,7 @@ private slots:
         QCOMPARE(fh.lastGcBytesFreed(), freed);
     }
 
-    void enforceCacheQuota_evictsSidecarWithJpg() {
+    void enforceCacheQuotaForce_evictsSidecarWithJpg() {
         const QString cacheRoot =
             QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/wekde-test-quota-S";
         QDir().mkpath(cacheRoot);
@@ -2610,39 +2610,69 @@ private slots:
         QVERIFY(! QFile::exists(cacheRoot + "/oldF.meta")); // sidecar gone too
     }
 
-    void enforceCacheQuota_throttledByDefault() {
-        const QString cacheRoot =
-            QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/wekde-test-quota-T";
-        QDir().mkpath(cacheRoot);
+    void requestCacheGc_secondCallWithinCooldownDoesNothing() {
+        const QString fixture = rendererCacheFixture();
+        QVERIFY(! fixture.isEmpty());
+        const QString thumbDir = fixture + "/video-thumbs";
+        QDir().mkpath(thumbDir);
         struct Cleanup {
             QString p;
             ~Cleanup() { QDir(p).removeRecursively(); }
-        } cu { cacheRoot };
+        } cu { fixture };
 
-        QVERIFY(writeBytes(cacheRoot + "/a.jpg", 1024 * 1024));
-        QVERIFY(writeBytes(cacheRoot + "/b.jpg", 1024 * 1024));
-        QFile a(cacheRoot + "/a.jpg");
-        QVERIFY(a.open(QIODevice::ReadWrite));
-        a.setFileTime(QDateTime::currentDateTime().addDays(-7), QFile::FileAccessTime);
-        a.close();
+        const auto writeOrphan = [&](const QString& name) {
+            QVERIFY(writeBytes(thumbDir + "/" + name + ".jpg", 1024));
+            QFile m(thumbDir + "/" + name + ".meta");
+            QVERIFY(m.open(QIODevice::WriteOnly));
+            m.write(QJsonDocument(QJsonObject { { "src", "/nonexistent.mp4" } })
+                        .toJson(QJsonDocument::Compact));
+        };
+        writeOrphan("first");
 
-        FileHelper   fh;
-        const qint64 first = fh.enforceCacheQuota({ cacheRoot }, 1500 * 1024);
-        QVERIFY(first >= 1024 * 1024);
+        FileHelper fh;
+        QSignalSpy spy(&fh, &FileHelper::cacheGcFinished);
+        fh.requestCacheGc(fixture, {}, {}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 60000);
+        QVERIFY(! QFile::exists(thumbDir + "/first.jpg"));
 
-        // Add a new file then call again — throttle should keep it (returns
-        // the previous freed total, no work).
-        QVERIFY(writeBytes(cacheRoot + "/c.jpg", 1024 * 1024));
-        QFile cc(cacheRoot + "/c.jpg");
-        QVERIFY(cc.open(QIODevice::ReadWrite));
-        cc.setFileTime(QDateTime::currentDateTime().addDays(-7), QFile::FileAccessTime);
-        cc.close();
-        const qint64 second = fh.enforceCacheQuota({ cacheRoot }, 1500 * 1024);
-        QCOMPARE(second, first);
-        QVERIFY(QFile::exists(cacheRoot + "/c.jpg")); // not evicted by throttled call
+        // A second orphan appears; a call inside the cooldown must neither
+        // walk the tree nor report.
+        writeOrphan("second");
+        fh.requestCacheGc(fixture, {}, {}, 0);
+        QTest::qWait(300);
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(QFile::exists(thumbDir + "/second.jpg"));
     }
 
-    void enforceCacheQuota_refusesRootsOutsideCacheLocation() {
+    void requestCacheGc_throttledAfterEnforceCacheQuotaForce() {
+        const QString fixture = rendererCacheFixture();
+        QVERIFY(! fixture.isEmpty());
+        const QString thumbDir = fixture + "/video-thumbs";
+        QDir().mkpath(thumbDir);
+        struct Cleanup {
+            QString p;
+            ~Cleanup() { QDir(p).removeRecursively(); }
+        } cu { fixture };
+
+        QVERIFY(writeBytes(thumbDir + "/orphan.jpg", 1024));
+        QFile m(thumbDir + "/orphan.meta");
+        QVERIFY(m.open(QIODevice::WriteOnly));
+        m.write(QJsonDocument(QJsonObject { { "src", "/nonexistent.mp4" } })
+                    .toJson(QJsonDocument::Compact));
+        m.close();
+
+        // A completed unthrottled walk arms the cooldown, so a startup pass
+        // right after it must not walk again.
+        FileHelper fh;
+        QSignalSpy spy(&fh, &FileHelper::cacheGcFinished);
+        fh.enforceCacheQuotaForce({ fixture }, 0);
+        fh.requestCacheGc(fixture, {}, {}, 0);
+        QTest::qWait(300);
+        QCOMPARE(spy.count(), 0);
+        QVERIFY(QFile::exists(thumbDir + "/orphan.jpg"));
+    }
+
+    void enforceCacheQuotaForce_refusesRootsOutsideCacheLocation() {
         FileHelper    fh;
         QTemporaryDir outside;
         QVERIFY(outside.isValid());
@@ -2839,7 +2869,7 @@ private slots:
         QVERIFY(QFile::exists(thumbDir + "/def.jpg"));
     }
 
-    void enforceCacheQuota_evictsInsideRendererCacheDir() {
+    void enforceCacheQuotaForce_evictsInsideRendererCacheDir() {
         const QString fixture = rendererCacheFixture();
         QVERIFY(! fixture.isEmpty());
         const QString thumbDir = fixture + "/video-thumbs";
@@ -2870,7 +2900,7 @@ private slots:
     // The headline data-loss case. The LRU walk sees localstorage_global.json
     // as just another old file; once the guard lets the walk run at all, the
     // first time a user crosses the quota their SceneScript state goes.
-    void enforceCacheQuota_keepsLocalStorageJson() {
+    void enforceCacheQuotaForce_keepsLocalStorageJson() {
         const QString fixture = rendererCacheFixture();
         QVERIFY(! fixture.isEmpty());
         QDir().mkpath(fixture + "/3662790108/spvs01");
@@ -2909,7 +2939,7 @@ private slots:
     // before touching it; the quota walk did not. An entry whose real target is
     // outside the cache is not cache — don't count its bytes and don't delete
     // it.
-    void enforceCacheQuota_skipsEntryEscapingCacheRoot() {
+    void enforceCacheQuotaForce_skipsEntryEscapingCacheRoot() {
         const QString fixture = rendererCacheFixture();
         QVERIFY(! fixture.isEmpty());
         QDir().mkpath(fixture);

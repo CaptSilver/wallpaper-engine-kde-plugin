@@ -411,8 +411,7 @@ TestCase {
         bg.plugin_info.cache_path = "file:///tmp/wek-qmltest/wescene-renderer";
         bg.cacheQuotaMB = 500;
         fh.requestCacheGcCount = 0;
-        fh.pruneOrphanThumbnailsCount = 0;
-        fh.enforceCacheQuotaCount = 0;
+        fh.enforceCacheQuotaForceCount = 0;
 
         bg.runCacheGc();
 
@@ -431,8 +430,7 @@ TestCase {
 
         // The synchronous entry points stall plasmashell's GUI thread on a
         // full cache walk; startup must not use them.
-        compare(fh.pruneOrphanThumbnailsCount, 0);
-        compare(fh.enforceCacheQuotaCount, 0);
+        compare(fh.enforceCacheQuotaForceCount, 0);
     }
 
     function test_runCacheGc_noopsWithoutCachePath() {

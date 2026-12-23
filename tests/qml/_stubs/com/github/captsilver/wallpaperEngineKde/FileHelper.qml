@@ -130,12 +130,8 @@ QtObject {
     property var  lastSeenVersionId:          undefined
     property int  seedLastSeenVersionsCount:  0
     property var  lastSeedLastSeenVersionsPath: undefined
-    property int  pruneOrphanThumbnailsCount: 0
-    property int  enforceCacheQuotaCount:     0
     property int  enforceCacheQuotaForceCount: 0
     property int  requestCacheGcCount:        0
-    property var  lastPruneOrphanThumbnailsArgs: ({})
-    property var  lastEnforceCacheQuotaArgs:     ({})
     property var  lastEnforceCacheQuotaForceArgs: ({})
     property var  lastRequestCacheGcArgs:        ({})
 
@@ -167,20 +163,6 @@ QtObject {
         if (!cacheRoot) return "";
         const native = cacheRoot.indexOf("file://") === 0 ? cacheRoot.substring(7) : cacheRoot;
         return native.replace(/\/+$/, "") + "/video-thumbs";
-    }
-    function pruneOrphanThumbnails(cacheRoot, installedWallpaperDirs, videoFolderPaths) {
-        pruneOrphanThumbnailsCount += 1;
-        lastPruneOrphanThumbnailsArgs = {
-            cacheRoot: cacheRoot,
-            installedDirs: installedWallpaperDirs,
-            videoDirs: videoFolderPaths
-        };
-        return 0;
-    }
-    function enforceCacheQuota(roots, quotaBytes) {
-        enforceCacheQuotaCount += 1;
-        lastEnforceCacheQuotaArgs = { roots: roots, quotaBytes: quotaBytes };
-        return 0;
     }
     function enforceCacheQuotaForce(roots, quotaBytes) {
         enforceCacheQuotaForceCount += 1;

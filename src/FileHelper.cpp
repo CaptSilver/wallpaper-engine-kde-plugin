@@ -958,8 +958,8 @@ qint64 FileHelper::sweepCacheQuota(const QStringList& roots, qint64 quotaBytes) 
 
 qint64 FileHelper::enforceCacheQuotaForce(const QStringList& roots, qint64 quotaBytes) {
     const qint64 freed = sweepCacheQuota(roots, quotaBytes);
-    // Arm the throttle on every completed walk, not just the ones that
-    // evicted: "one run per minute" is about the cost of the walk, and the
+    // Arm requestCacheGc's throttle on every completed walk, not just the
+    // ones that evicted: the cooldown is about the cost of the walk, and the
     // under-quota case is the common one.
     m_lastEnforceMs = QDateTime::currentMSecsSinceEpoch();
     // Leave m_lastGcBytesFreed alone on a no-op run so the UI keeps showing
@@ -998,16 +998,6 @@ void FileHelper::requestCacheGc(const QString& cacheRoot, const QStringList& ins
             },
             Qt::QueuedConnection);
     });
-}
-
-qint64 FileHelper::enforceCacheQuota(const QStringList& roots, qint64 quotaBytes) {
-    // Throttle: skip if a run completed within the last minute. The "Run
-    // cache GC now" button calls enforceCacheQuotaForce to bypass.
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (m_lastEnforceMs != 0 && (now - m_lastEnforceMs) < kGcCooldownMs) {
-        return m_lastGcBytesFreed; // Report previous, no work this call.
-    }
-    return enforceCacheQuotaForce(roots, quotaBytes);
 }
 
 // ── Steam Workshop manifest (Valve KVFormat) ──────────────────────────────────

@@ -15,7 +15,7 @@ namespace wekde
 
 class FileHelper : public QObject {
     Q_OBJECT
-    // Bytes freed by the most recent enforceCacheQuota run (0 if last run was
+    // Bytes freed by the most recent cache GC run (0 if last run was
     // a no-op or never ran). UI binds this to render "Last GC: N MB freed".
     Q_PROPERTY(qint64 lastGcBytesFreed READ lastGcBytesFreed NOTIFY lastGcBytesFreedChanged)
 
@@ -141,20 +141,18 @@ public:
     // unplugged is kept. Entries without sidecars are KEPT (backwards-safe —
     // pre-feature cache survives). Returns bytes freed. Same isUnderRoot
     // symlink-escape safety as clearCacheDir.
-    Q_INVOKABLE qint64 pruneOrphanThumbnails(const QString&     cacheRoot,
-                                             const QStringList& installedWallpaperDirs,
-                                             const QStringList& videoFolderPaths);
+    qint64 pruneOrphanThumbnails(const QString&     cacheRoot,
+                                 const QStringList& installedWallpaperDirs,
+                                 const QStringList& videoFolderPaths);
 
     // Recursively walk each root, sum bytes; if over `quotaBytes`, delete
     // oldest entries (by atime, mtime fallback) until under the cap. Drops
     // matching .meta sidecars alongside their .jpg. Persistent state
     // (SceneScript localStorage) counts toward the total but is never
-    // evicted. Throttled to one run per minute (use the *Force overload to
-    // skip the throttle for the manual "Run cache GC now" button).
+    // evicted. Not throttled: this is the manual "Run cache GC now" path.
     // quotaBytes == 0 means unlimited (no-op). Returns bytes freed (0 if
-    // no-op). Both run on the CALLING thread — from QML prefer
-    // requestCacheGc().
-    Q_INVOKABLE qint64 enforceCacheQuota(const QStringList& roots, qint64 quotaBytes);
+    // no-op). Runs on the CALLING thread — from QML prefer requestCacheGc(),
+    // which is throttled to one run per minute.
     Q_INVOKABLE qint64 enforceCacheQuotaForce(const QStringList& roots, qint64 quotaBytes);
     qint64             lastGcBytesFreed() const { return m_lastGcBytesFreed; }
 
@@ -212,7 +210,7 @@ public:
     Q_INVOKABLE void seedLastSeenVersions(const QString& steamLibraryPath);
 
 signals:
-    // Emitted when lastGcBytesFreed changes (after every enforceCacheQuota
+    // Emitted when lastGcBytesFreed changes (after every cache GC
     // run that actually freed bytes; not emitted for no-op runs that
     // skipped due to under-quota or zero-quota).
     void lastGcBytesFreedChanged();
@@ -258,13 +256,14 @@ private:
     // to this so Qt destroys it with the FileHelper.
     QFileSystemWatcher* m_wallpaperDirWatcher { nullptr };
 
-    // Rolling tally of bytes freed by the most recent enforceCacheQuota
+    // Rolling tally of bytes freed by the most recent cache GC
     // run; surfaced as a Q_PROPERTY for the SettingPage "Last GC: N MB
     // freed" readout.
     qint64 m_lastGcBytesFreed { 0 };
 
-    // Cooldown shared by enforceCacheQuota and requestCacheGc. The cost being
-    // throttled is the tree walk, not the deletion.
+    // Cooldown used by requestCacheGc (enforceCacheQuotaForce arms it but
+    // ignores it). The cost being throttled is the tree walk, not the
+    // deletion.
     static constexpr qint64 kGcCooldownMs = 60'000;
 
     // Monotonic timestamp (msecs since epoch) of the last completed cache

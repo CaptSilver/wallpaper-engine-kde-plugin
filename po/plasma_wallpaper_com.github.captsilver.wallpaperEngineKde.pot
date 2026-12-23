@@ -54,12 +54,6 @@ msgctxt "@action:button open wallpaper folder in file manager"
 msgid "Open Folder"
 msgstr ""
 
-#: ../plugin/contents/ui/backend/InfoShow.qml:113
-#, kde-format
-msgctxt "@action:button pick a different wallpaper"
-msgid "Pick another wallpaper"
-msgstr ""
-
 #: ../plugin/contents/ui/components/ColorButton.qml:61
 #, kde-format
 msgctxt "@title:window color picker"
@@ -1424,12 +1418,6 @@ msgctxt "@info notification, %1=workshop id, %2=reason"
 msgid "Workshop entry %1 — %2"
 msgstr ""
 
-#: ../src/WekNotifier.cpp:36
-#, kde-format
-msgctxt "@action:button"
-msgid "Open wallpaper settings"
-msgstr ""
-
 #: ../src/WekNotifier.cpp:57
 #, kde-format
 msgctxt "@title notification, %1=playlist name"
@@ -1514,12 +1502,6 @@ msgstr ""
 #, kde-format
 msgctxt "@action shortcut label"
 msgid "Reload current wallpaper"
-msgstr ""
-
-#: ../src/WekShortcuts.cpp:83
-#, kde-format
-msgctxt "@action shortcut label"
-msgid "Open wallpaper library (configuration dialog)"
 msgstr ""
 
 #: ../src/WekDiagnostics.cpp:29

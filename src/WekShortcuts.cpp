@@ -73,20 +73,6 @@ WekShortcuts::WekShortcuts(QObject* parent)
     registerAction(QStringLiteral("reload_wallpaper"),
                    i18nc("@action shortcut label", "Reload current wallpaper"),
                    QStringLiteral("Reload"));
-
-    // open_library opens the config dialog.  No clean Plasma 6 API exists to
-    // programmatically open a containment-owned dialog, so this one logs a
-    // hint rather than D-Bus dispatch.  Revisit when Plasma 6.x adds an
-    // openWallpaperConfig signal.
-    auto* openLib = m_actions->addAction(QStringLiteral("open_library"));
-    openLib->setText(
-        i18nc("@action shortcut label", "Open wallpaper library (configuration dialog)"));
-    KGlobalAccel::self()->setGlobalShortcut(openLib, QList<QKeySequence> {});
-    QObject::connect(openLib, &QAction::triggered, this, []() {
-        qInfo("wek-shortcuts: 'Open Library' shortcut triggered; user "
-              "should right-click desktop -> Configure Desktop and "
-              "Wallpaper...");
-    });
 }
 
 } // namespace wekde

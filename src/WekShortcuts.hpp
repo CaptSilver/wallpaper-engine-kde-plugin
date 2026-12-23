@@ -25,7 +25,7 @@ namespace wekde
 //
 // Action ids (visible in ~/.config/kglobalshortcutsrc):
 //   next_wallpaper, previous_wallpaper, toggle_pause,
-//   toggle_mute, reload_wallpaper, open_library
+//   toggle_mute, reload_wallpaper
 class WekShortcuts : public QObject {
     Q_OBJECT
 public:

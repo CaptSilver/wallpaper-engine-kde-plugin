@@ -1,9 +1,6 @@
 #include "WekNotifier.hpp"
-// KNotification header bundles the KNotificationAction class declaration;
-// there is no separate <KNotificationAction> header in KF6 6.25.
 #include <KLocalizedString>
 #include <KNotification>
-#include <QDebug>
 
 namespace wekde
 {
@@ -29,19 +26,6 @@ void WekNotifier::wallpaperLoadFailed(const QString& workshopId, const QString& 
                                 workshopId,
                                 reason));
     notification->setIconName(QStringLiteral("dialog-warning"));
-    // KF6 6.x: addDefaultAction returns the action; the click is exposed via
-    // KNotificationAction::activated, not via KNotification::defaultActivated
-    // (the latter was removed in 6.x).
-    auto* openSettings =
-        notification->addDefaultAction(i18nc("@action:button", "Open wallpaper settings"));
-    QObject::connect(openSettings, &KNotificationAction::activated, []() {
-        // Plasma 6 doesn't expose an API to programmatically open the
-        // containment wallpaper-config dialog. Log a hint; users can
-        // right-click the desktop to reach the dialog.
-        qInfo() << "[wek-notif] User clicked 'Open wallpaper settings'; "
-                   "guide: right-click desktop → Configure Desktop and "
-                   "Wallpaper.";
-    });
     // Defensive: if KNotification errors on sendEvent (rare; bus down), delete
     // to prevent leak.  KF6 6.x KNotification::closed() takes no parameter.
     QObject::connect(notification, &KNotification::closed, notification, &QObject::deleteLater);

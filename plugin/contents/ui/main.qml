@@ -720,20 +720,6 @@ Rectangle {
                 type: background.wallpaperType,
                 info: info
             });
-            // The four-button recovery pane emits pickAnotherRequested when
-            // the user clicks "Pick another wallpaper". We don't have a
-            // direct opener for the Plasma wallpaper-config dialog from
-            // here (it's owned by Plasma's containment menu), so fall back
-            // to a clear log line — the dialog is one right-click away.
-            // The Item is destroyed on the next backend swap, which tears
-            // the connection down with it.
-            if (this.item && typeof this.item.pickAnotherRequested !== "undefined") {
-                this.item.pickAnotherRequested.connect(function() {
-                    console.log("[WEK] Pick another wallpaper requested — "
-                        + "right-click the desktop → Configure Desktop and "
-                        + "Wallpaper… → Wallpapers tab.");
-                });
-            }
         }
         function changeMouseTarget() {
            if(backendLoader.item && background.mouseHooker) {

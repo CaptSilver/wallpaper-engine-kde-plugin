@@ -63,9 +63,7 @@ TestCase {
         compare(helper.text, "");
     }
 
-    // The recovery row's fourth button (added alongside Copy ID / Open
-    // Workshop / Open Folder) emits the pickAnotherRequested signal that
-    // main.qml's loadInfoShow connects to.
+    // Walks the item tree for a clickable control with the given label.
     function _findButtonByText(root, label) {
         const queue = [root]; const seen = new Set([root]);
         while (queue.length) {
@@ -82,14 +80,10 @@ TestCase {
         }
         return null;
     }
-    function test_pickAnotherButton_emitsSignal() {
-        const btn = _findButtonByText(info, "Pick another wallpaper");
-        verify(btn !== null);
-        const spy = Qt.createQmlObject('import QtTest 1.0; SignalSpy {}', info);
-        spy.target = info;
-        spy.signalName = "pickAnotherRequested";
-        btn.clicked();
-        compare(spy.count, 1);
-        spy.destroy();
+    function test_noPickAnotherButton() {
+        // Plasma gives the wallpaper no way to open the config dialog, so a
+        // button promising that would do nothing.
+        compare(_findButtonByText(info, "Pick another wallpaper"), null);
+        compare(typeof info.pickAnotherRequested, "undefined");
     }
 }

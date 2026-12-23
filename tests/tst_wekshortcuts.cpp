@@ -34,7 +34,7 @@ private slots:
     void allActions_areDefaultUnbound();
     void dispatchTable_matchesExpectedDBusMembers();
     void triggerNext_firesTriggeredSignal();
-    void openLibrary_triggerDoesNotCrash();
+    void openLibrary_isNotRegistered();
     void allActions_haveDistinctIds();
     void wrappedLabels_respectTranslationDomain();
 };
@@ -43,11 +43,11 @@ void TestWekShortcuts::registersExpectedActions() {
     WekShortcuts shortcuts;
     auto*        coll = shortcuts.collectionForTest();
     QVERIFY(coll);
-    const QStringList expectedIds = {
-        QStringLiteral("next_wallpaper"),   QStringLiteral("previous_wallpaper"),
-        QStringLiteral("toggle_pause"),     QStringLiteral("toggle_mute"),
-        QStringLiteral("reload_wallpaper"), QStringLiteral("open_library")
-    };
+    const QStringList expectedIds = { QStringLiteral("next_wallpaper"),
+                                      QStringLiteral("previous_wallpaper"),
+                                      QStringLiteral("toggle_pause"),
+                                      QStringLiteral("toggle_mute"),
+                                      QStringLiteral("reload_wallpaper") };
     for (const auto& id : expectedIds) {
         QVERIFY2(coll->action(id) != nullptr, qPrintable(QStringLiteral("missing action: ") + id));
     }
@@ -115,10 +115,6 @@ void TestWekShortcuts::dispatchTable_matchesExpectedDBusMembers() {
         QVERIFY2(action, qPrintable(it.key()));
         QCOMPARE(action->data().toString(), it.value());
     }
-    // open_library is the exceptional log-only action -- it must carry no D-Bus member.
-    auto* openLib = coll->action(QStringLiteral("open_library"));
-    QVERIFY(openLib);
-    QVERIFY(! openLib->data().isValid());
 }
 
 void TestWekShortcuts::triggerNext_firesTriggeredSignal() {
@@ -135,15 +131,12 @@ void TestWekShortcuts::triggerNext_firesTriggeredSignal() {
     QCOMPARE(spy.count(), 1);
 }
 
-void TestWekShortcuts::openLibrary_triggerDoesNotCrash() {
-    // open_library is the exceptional action -- logs instead of dispatching.
-    // No assertion possible without a log spy; smoke-test the trigger.
+void TestWekShortcuts::openLibrary_isNotRegistered() {
+    // Plasma gives a wallpaper plugin no way to open the containment's
+    // config dialog, so a bindable "open library" shortcut could only log.
+    // It must not come back as a do-nothing entry in System Settings.
     WekShortcuts shortcuts;
-    auto*        coll   = shortcuts.collectionForTest();
-    auto*        action = coll->action(QStringLiteral("open_library"));
-    QVERIFY(action);
-    action->trigger();
-    QVERIFY(true); // no crash
+    QVERIFY(shortcuts.collectionForTest()->action(QStringLiteral("open_library")) == nullptr);
 }
 
 void TestWekShortcuts::allActions_haveDistinctIds() {
@@ -158,7 +151,7 @@ void TestWekShortcuts::allActions_haveDistinctIds() {
         QVERIFY2(! seen.contains(id), qPrintable(QStringLiteral("duplicate action id: ") + id));
         seen.insert(id);
     }
-    QCOMPARE(seen.size(), 6);
+    QCOMPARE(seen.size(), 5);
 }
 
 void TestWekShortcuts::wrappedLabels_respectTranslationDomain() {

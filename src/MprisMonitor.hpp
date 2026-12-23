@@ -227,6 +227,14 @@ private:
     // 1Hz timer must not fan out a new Get(Position) while a previous one is
     // still in flight against a slow player.
     bool m_pollPending { false };
+    // Bumped in disconnectFromPlayer, which every switch of player passes
+    // through. The Get replies of
+    // fetchAllProperties and pollPosition capture it and are dropped when it
+    // has moved on, so a reply from a player we have since left (or a first
+    // connection to the same player) is not applied to the current one. A
+    // counter rather than a service-name compare so A -> B -> A still drops
+    // the first A's replies.
+    quint64 m_connGeneration { 0 };
     // findActivePlayer fan-out/fan-in: m_scanGeneration bumps on every scan so
     // late replies from a superseded scan are ignored; m_scanPending counts the
     // per-service PlaybackStatus probes still outstanding; m_scanBest holds the

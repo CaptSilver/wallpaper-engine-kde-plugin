@@ -268,6 +268,11 @@ void MprisMonitor::disconnectFromPlayer() {
                             this,
                             SLOT(handlePropertiesChanged(QString, QVariantMap, QStringList)));
     m_activeService.clear();
+    // Pending property and position replies belong to the player we leave. The
+    // in-flight poll's reply is dropped now, so its flag must not stay set and
+    // block the next player's polling.
+    ++m_connGeneration;
+    m_pollPending = false;
     m_positionTimer.stop();
     // Reset state-edge dedup. Mirrors the art-URL reset below: the dedup
     // fields are bound to the previous connection's lifetime, not the
@@ -348,6 +353,7 @@ asyncGetProperty(QObject* parent, QDBusConnection& bus, const QString& service, 
 
 void MprisMonitor::fetchAllProperties() {
     const QString service = m_activeService;
+    const quint64 gen     = m_connGeneration;
 
     // PlaybackStatus — async; the reply may arrive after a later event-loop turn.
     asyncGetProperty(this,
@@ -356,7 +362,8 @@ void MprisMonitor::fetchAllProperties() {
                      MPRIS_PATH,
                      MPRIS_PLAYER_IF,
                      "PlaybackStatus",
-                     [this](const QVariant& v) {
+                     [this, gen](const QVariant& v) {
+                         if (gen != m_connGeneration) return;
                          applyPlaybackStatus(v.toString());
                      });
 
@@ -368,7 +375,8 @@ void MprisMonitor::fetchAllProperties() {
                      MPRIS_PATH,
                      MPRIS_PLAYER_IF,
                      "Metadata",
-                     [this](const QVariant& v) {
+                     [this, gen](const QVariant& v) {
+                         if (gen != m_connGeneration) return;
                          applyMetadata(qdbus_cast<QVariantMap>(v.value<QDBusArgument>()));
                      });
 
@@ -379,7 +387,8 @@ void MprisMonitor::fetchAllProperties() {
                      MPRIS_PATH,
                      MPRIS_PLAYER_IF,
                      "Position",
-                     [this](const QVariant& v) {
+                     [this, gen](const QVariant& v) {
+                         if (gen != m_connGeneration) return;
                          m_lastPosition = v.toLongLong() / 1e6;
                          emit timelineChanged(m_lastPosition, m_duration, m_playbackState);
                      });
@@ -442,17 +451,21 @@ void MprisMonitor::pollPosition() {
     QDBusMessage msg =
         QDBusMessage::createMethodCall(m_activeService, MPRIS_PATH, DBUS_PROPS_IF, "Get");
     msg << QString(MPRIS_PLAYER_IF) << QStringLiteral("Position");
-    m_pollPending = true;
-    auto* watcher = new QDBusPendingCallWatcher(m_sessionBus.asyncCall(msg), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
-        m_pollPending                     = false;
-        QDBusPendingReply<QVariant> reply = *w;
-        if (reply.isValid()) {
-            m_lastPosition = reply.value().toLongLong() / 1e6;
-            emit timelineChanged(m_lastPosition, m_duration, m_playbackState);
-        }
-        w->deleteLater();
-    });
+    const quint64 gen = m_connGeneration;
+    m_pollPending     = true;
+    auto* watcher     = new QDBusPendingCallWatcher(m_sessionBus.asyncCall(msg), this);
+    connect(
+        watcher, &QDBusPendingCallWatcher::finished, this, [this, gen](QDBusPendingCallWatcher* w) {
+            // A stale reply must not clear the flag of a poll started since.
+            const bool current = gen == m_connGeneration;
+            if (current) m_pollPending = false;
+            QDBusPendingReply<QVariant> reply = *w;
+            if (current && reply.isValid()) {
+                m_lastPosition = reply.value().toLongLong() / 1e6;
+                emit timelineChanged(m_lastPosition, m_duration, m_playbackState);
+            }
+            w->deleteLater();
+        });
 }
 
 quint64 MprisMonitor::supersedeArt() {

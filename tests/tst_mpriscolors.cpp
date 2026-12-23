@@ -199,6 +199,10 @@ private slots:
     void processArtUrl_supersededHttpFetch_isCancelled();
     // Leaving a player invalidates the art it had in flight.
     void disconnectFromPlayer_dropsInflightArtFromPreviousPlayer();
+    void disconnectFromPlayer_dropsInflightPropertyReplies();
+    void connectToPlayer_reconnectDropsRepliesOfTheEarlierConnection();
+    void disconnectFromPlayer_dropsInflightPositionPoll();
+    void staleReplyLandingDuringNewPoll_keepsNewPollPending();
 
     // ── media availability: the state QML reads to tell a scene script
     // whether a player is there at all.
@@ -1382,6 +1386,11 @@ public:
         if (prop == "PlaybackStatus") {
             value = QVariant::fromValue(m_playbackStatus);
         } else if (prop == "Position") {
+            if (m_holdPosition) {
+                m_held.append(message);
+                m_heldConn = connection;
+                return true;
+            }
             value = QVariant::fromValue<qlonglong>(m_positionUs);
         } else if (prop == "Metadata") {
             QVariantMap meta;
@@ -1398,21 +1407,38 @@ public:
         return connection.send(reply);
     }
 
+    // Park Position replies instead of answering, so a test can choose when
+    // (and in which order) they land.
+    void holdPositionReplies() { m_holdPosition = true; }
+    int  heldCount() const { return int(m_held.size()); }
+    void releaseHeld(int index) {
+        const QDBusMessage& msg = m_held.at(index);
+        m_heldConn.send(msg.createReply(
+            QVariant::fromValue(QDBusVariant(QVariant::fromValue<qlonglong>(m_positionUs)))));
+    }
+
 private:
-    QString     m_playbackStatus;
-    qint64      m_lengthUs;
-    qint64      m_positionUs;
-    QString     m_title;
-    QStringList m_artists;
+    bool                m_holdPosition { false };
+    QList<QDBusMessage> m_held;
+    QDBusConnection     m_heldConn { QDBusConnection::sessionBus() };
+    QString             m_playbackStatus;
+    qint64              m_lengthUs;
+    qint64              m_positionUs;
+    QString             m_title;
+    QStringList         m_artists;
 };
 
 // RAII helper: registers a unique service+object on the session bus and
 // unregisters it on destruction.  Returns the registered service name.
 class FakeMprisRegistration {
 public:
-    FakeMprisRegistration(FakeMprisService* svc, const QString& nameSuffix)
-        : m_bus(QDBusConnection::sessionBus()),
-          m_serviceName("org.mpris.MediaPlayer2.testfake_" + nameSuffix) {
+    // `bus` defaults to the session bus the monitor under test also uses. A
+    // call between two objects on one connection is a local loop that cannot
+    // have a delayed reply, so a test that parks replies passes a second
+    // connection here.
+    FakeMprisRegistration(FakeMprisService* svc, const QString& nameSuffix,
+                          const QDBusConnection& bus = QDBusConnection::sessionBus())
+        : m_bus(bus), m_serviceName("org.mpris.MediaPlayer2.testfake_" + nameSuffix) {
         if (! m_bus.isConnected()) return;
         m_objectRegistered  = m_bus.registerVirtualObject("/org/mpris/MediaPlayer2", svc);
         m_serviceRegistered = m_bus.registerService(m_serviceName);
@@ -2046,6 +2072,93 @@ void TestMprisColors::disconnectFromPlayer_dropsInflightArtFromPreviousPlayer() 
     QVERIFY(cover.waitForBytesFed(5000));
     QTest::qWait(300);
     QCOMPARE(spy.count(), 0);
+}
+
+void TestMprisColors::disconnectFromPlayer_dropsInflightPropertyReplies() {
+    FakeMprisService      svc("Playing", 60'000'000, 12'500'000, "Stale Track");
+    FakeMprisRegistration reg(&svc, "stale_props");
+    if (! reg.ok()) QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m;
+    QSignalSpy   timeline(&m, &MprisMonitor::timelineChanged);
+    QSignalSpy   state(&m, &MprisMonitor::playbackStateChanged);
+    QSignalSpy   props(&m, &MprisMonitor::propertiesChanged);
+
+    m.connectToPlayer(reg.serviceName());
+    m.disconnectFromPlayer(); // the three Gets are still in flight
+
+    QTest::qWait(300);
+    QCOMPARE(timeline.count(), 0);
+    QCOMPARE(state.count(), 0);
+    QCOMPARE(props.count(), 0);
+}
+
+void TestMprisColors::connectToPlayer_reconnectDropsRepliesOfTheEarlierConnection() {
+    FakeMprisService      svc("Playing", 60'000'000, 12'500'000, "Same Track");
+    FakeMprisRegistration reg(&svc, "stale_reconnect");
+    if (! reg.ok()) QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m;
+    QSignalSpy   timeline(&m, &MprisMonitor::timelineChanged);
+
+    // A -> nothing -> A: a service-name comparison could not tell the first
+    // connection's replies from the second's.
+    m.connectToPlayer(reg.serviceName());
+    m.disconnectFromPlayer();
+    m.connectToPlayer(reg.serviceName());
+
+    QTest::qWait(300);
+    // Only the second connection's Position reply may land.
+    QCOMPARE(timeline.count(), 1);
+}
+
+void TestMprisColors::disconnectFromPlayer_dropsInflightPositionPoll() {
+    FakeMprisService      svc("Playing", 60'000'000, 12'500'000);
+    FakeMprisRegistration reg(&svc, "stale_poll");
+    if (! reg.ok()) QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m;
+    m.m_activeService = reg.serviceName(); // no fetch: only the poll is in flight
+    QSignalSpy timeline(&m, &MprisMonitor::timelineChanged);
+
+    QVERIFY(invokeSlot(&m, "pollPosition"));
+    m.disconnectFromPlayer();
+
+    QTest::qWait(300);
+    QCOMPARE(timeline.count(), 0);
+    QVERIFY(! m.m_pollPending);
+}
+
+void TestMprisColors::staleReplyLandingDuringNewPoll_keepsNewPollPending() {
+    FakeMprisService svc("Playing", 60'000'000, 12'500'000);
+    // A second connection, so the held replies go through the bus daemon.
+    QDBusConnection peer =
+        QDBusConnection::connectToBus(QDBusConnection::SessionBus, "wek_stale_poll_peer");
+    FakeMprisRegistration reg(&svc, "stale_poll_flag", peer);
+    if (! reg.ok()) QSKIP("session bus or service registration unavailable in this env");
+    svc.holdPositionReplies();
+
+    MprisMonitor m;
+    m.m_activeService = reg.serviceName(); // no fetch: only the polls are in flight
+    QSignalSpy timeline(&m, &MprisMonitor::timelineChanged);
+
+    QVERIFY(invokeSlot(&m, "pollPosition"));
+    QTRY_COMPARE(svc.heldCount(), 1);
+    m.disconnectFromPlayer();
+    m.m_activeService = reg.serviceName();
+    QVERIFY(invokeSlot(&m, "pollPosition"));
+    QTRY_COMPARE(svc.heldCount(), 2);
+    QVERIFY(m.m_pollPending);
+
+    // The first poll's reply lands while the second is still outstanding.
+    svc.releaseHeld(0);
+    QTest::qWait(200);
+    QVERIFY(m.m_pollPending);
+    QCOMPARE(timeline.count(), 0);
+
+    svc.releaseHeld(1);
+    QTRY_VERIFY(! m.m_pollPending);
+    QCOMPARE(timeline.count(), 1);
 }
 
 // ===========================================================================

@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 
 import {
     parseJson,
-    basename,
-    dirname,
     trimCharR,
     strToIntArray,
     intArrayToStr,
@@ -34,26 +32,6 @@ test('parseJson: SyntaxError swallowed → null', () => {
     assert.equal(parseJson('{not valid}'), null);
     assert.equal(parseJson('{"a": }'), null);
     assert.equal(parseJson('[1,2,'), null);
-});
-
-test('basename: trailing path component', () => {
-    assert.equal(basename('/foo/bar/baz.txt'), 'baz.txt');
-    assert.equal(basename('baz.txt'), 'baz.txt');
-    assert.equal(basename('a/b/c'), 'c');
-});
-
-test('basename: trailing slash returns empty string', () => {
-    assert.equal(basename('/foo/bar/'), '');
-});
-
-test('dirname: directory portion (regression: utils.mjs#L46 referenced undefined `str`)', () => {
-    assert.equal(dirname('/foo/bar/baz.txt'), '/foo/bar');
-    assert.equal(dirname('a/b/c'), 'a/b');
-    assert.equal(dirname('/single'), '');
-});
-
-test('dirname: no slash returns empty', () => {
-    assert.equal(dirname('baz.txt'), '');
 });
 
 test('trimCharR: strips trailing instances of the given char', () => {
@@ -354,4 +332,12 @@ test('evaluateCondition: unsupported expressions fail open (row stays visible)',
         true);
     // Unterminated string / garbage input must not throw either.
     assert.equal(evaluateCondition("broken.value == 'unterminated", () => 'x'), true);
+});
+
+test('utils.mjs carries no commented-out readTextFile or unused path helpers', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../../plugin/contents/ui/js/utils.mjs', import.meta.url), 'utf8');
+    assert.ok(!/readTextFile/.test(src));
+    assert.ok(!/export function basename/.test(src));
+    assert.ok(!/export function dirname/.test(src));
 });

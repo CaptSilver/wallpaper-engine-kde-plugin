@@ -1,27 +1,3 @@
-/*
-export function readTextFile(fileUrl) {
-    return new Promise(function (resolve, reject) {
-        const request = new XMLHttpRequest;
-		// Setup listener
-		request.onreadystatechange = function () {
-			if (request.readyState !== XMLHttpRequest.DONE) return;
-
-			// Process the response
-			if (request.status >= 200 && request.status < 300) {
-				// If successful
-				resolve(request);
-			} else {
-				// If failed
-				reject(`failed load file(${request.status}): ${fileUrl}`);
-			}
-
-		};
-        request.open("GET", fileUrl);
-		request.send();
-	});
-}
-*/
-
 export function parseJson(str) {
     if (!str) return null;
     let obj_j;
@@ -36,14 +12,6 @@ export function parseJson(str) {
         }
     }
     return obj_j;
-}
-
-export function basename(path) {
-    return path.split('/').reverse()[0];
-}
-
-export function dirname(path) {
-    return path.substring(0, path.lastIndexOf("/"));
 }
 
 export function trimCharR(str, c) {

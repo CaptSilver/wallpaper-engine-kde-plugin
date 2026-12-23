@@ -227,19 +227,49 @@ TestCase {
     }
 
     // ── ListModel.assignModel ────────────────────────────────────────────────
-    function test_assignModel_mergesIntoListModelAndFolderWorker() {
-        // Append an item, then call assignModel(0, {...}) to trigger the
-        // function. Reaches inside both the ListModel.get() merge and the
-        // folderWorker.model loop.
+    function test_assignModel_mergesIntoListModelRow() {
+        // The row is seeded straight into the ListModel, so the unfiltered
+        // source has no entry for it: only the ListModel-side merge applies,
+        // and the call must neither throw nor warn.
         wpModel.model.append({ workshopid: "5555", title: "Old", favor: false });
-        try { wpModel.model.assignModel(0, { favor: true, title: "New" }); } catch (e) {}
-        // ListModel.get(0) is mutated in place by Object.assign — verify the
-        // merged title/favor landed on the model row (the folderWorker.model
-        // branch hits zero entries here, so its only contract is "did not
-        // throw"; the ListModel-side merge IS observable and asserted).
+        wpModel.model.assignModel(0, { favor: true, title: "New" });
         const row = wpModel.model.get(0);
         compare(row.title, "New", "assignModel must update title in ListModel row");
         compare(row.favor, true,  "assignModel must update favor in ListModel row");
+    }
+
+    function test_assignModel_mergesIntoSourceItemFindItemReturns() {
+        fakeFileContent = '{"title":"X"}';
+        wpModel.loadFolderLists([{ folder: "/wp", items: [{ name: "a1", mtime: 1 }, { name: "a2", mtime: 2 }] }]);
+        tryVerify(() => wpModel.findItem("a2") !== null, 2000);
+        // Display row mirroring the loaded item, as the picker's filter pass
+        // would have appended it.
+        wpModel.model.append({ workshopid: "a2", favor: false });
+        const idx = wpModel.model.count - 1;
+        wpModel.model.assignModel(idx, { favor: true });
+        compare(wpModel.findItem("a2").favor, true,
+                "the merge must land on the object findItem hands out");
+        compare(wpModel.findItem("a1").favor, false, "other items stay untouched");
+    }
+
+    function test_loadFolderLists_mergesEveryLibraryIntoLookup() {
+        fakeFileContent = '{"title":"X"}';
+        wpModel.loadFolderLists([
+            { folder: "/libA", items: [{ name: "l1", mtime: 1 }, { name: "l2", mtime: 2 }] },
+            { folder: "/libB", items: [{ name: "l3", mtime: 3 }] }
+        ]);
+        tryVerify(() => wpModel.findItem("l3") !== null, 2000);
+        verify(wpModel.findItem("l1") !== null);
+        verify(wpModel.findItem("l2") !== null);
+    }
+
+    function test_listModelSourceHasNoVestigialPerFolderState() {
+        const src = _modelSource();
+        compare(src.indexOf("folderModels"), -1, "unused folderModels property");
+        compare(src.indexOf("folderMapModel"), -1, "per-folder map was keyed by an undefined path");
+        compare(src.indexOf("this.folder"), -1, "root has no `folder` property");
+        verify(src.indexOf("function loadModel(data, scan)") !== -1,
+               "loadModel takes the merged item list and the scan token");
     }
 
     function test_assignModel_outOfRangeIndexIsReportedNotThrown() {

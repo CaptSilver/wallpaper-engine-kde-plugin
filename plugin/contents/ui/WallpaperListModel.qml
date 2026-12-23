@@ -44,17 +44,9 @@ Item {
                 return;
             }
             Object.assign(this.get(index), value);
-            const workshopid = this.get(index).workshopid;
-            new Promise((resolve, reject) => {
-                const model = folderWorker.model;
-                for(let i=0;i<model.length;i++) {
-                    if(model[i].workshopid === workshopid) {
-                        Object.assign(model[i], value);
-                        resolve();
-                    }
-                }
-                reject();
-            });
+            // Keep the unfiltered source item in step with the visible row.
+            const item = folderWorker.byWorkshopId.get(this.get(index).workshopid);
+            if (item) Object.assign(item, value);
         }
     }
 
@@ -73,7 +65,6 @@ Item {
     property int _sourceRev: 0
 
     property var playlists: {}
-    property var folderModels: []
 
     // Teardown guards. Once the model is destroyed, `root` reads as null
     // inside the closures it left behind, so a guard cannot be written
@@ -208,24 +199,15 @@ Item {
     Item {
         id: folderWorker
 
-        // array
-        property var folderMapModel: new Map()
         property var model: []
-        // workshopid -> item Map. Built/rebuilt inside loadModel alongside
-        // `model`; lookups via findItem are O(1) instead of linear. Invariant:
+        // workshopid -> item Map. Rebuilt inside loadModel alongside `model`;
+        // lookups via findItem are O(1) instead of linear. Invariant:
         // byWorkshopId.size === model.length after every loadModel.
         property var byWorkshopId: new Map()
 
-        function loadModel(path, data, scan) {
-            this.folderMapModel.set(path, data);
-            this.model = [];
-            this.byWorkshopId.clear();
-            this.folderMapModel.forEach((value, key) => {
-                value.forEach(el => {
-                    this.model.push(el);
-                    this.byWorkshopId.set(el.workshopid, el);
-                });
-            });
+        function loadModel(data, scan) {
+            this.model = data;
+            this.byWorkshopId = new Map(data.map(el => [el.workshopid, el]));
             return filterToList(root.model, root.filterStr, this.model, scan);
         }
         function filterToList(listModel, filterStr, data, token) {
@@ -344,10 +326,9 @@ Item {
                     }).catch(reason => console.error(reason));
                 plist.push(p);
             });
-            const path = this.folder;
             Promise.all(plist).then(value => {
                 if (! scan.alive) { resolve(); return; }
-                folderWorker.loadModel(path, proxyModel, scan).then(() => resolve());
+                folderWorker.loadModel(proxyModel, scan).then(() => resolve());
             }).catch(reason => {
                 console.error(reason);
                 resolve();

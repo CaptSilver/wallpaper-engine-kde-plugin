@@ -19,12 +19,6 @@
 #    include <QtQuick/QQuickOpenGLUtils>
 #endif
 
-#include <QtGui/QOffscreenSurface>
-#include <QtQuick/QSGSimpleTextureNode>
-#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
-#    include <QSGTexture>
-#endif
-
 #include <clocale>
 #include <array>
 #include <cstdlib>
@@ -61,8 +55,6 @@ using namespace mpv;
 
 namespace
 {
-[[maybe_unused]] void on_mpv_events(void* ctx) { Q_UNUSED(ctx) }
-
 void on_mpv_redraw(void* ctx);
 
 // libmpv 0.40.0-0.41.x leak one GL fence per rendered frame through the render API
@@ -123,18 +115,6 @@ int CreateMpvContex(mpv_handle* mpv, mpv_render_context** mpv_gl) {
 #endif
     int code = mpv_render_context_create(mpv_gl, mpv, params);
     return code;
-}
-
-[[maybe_unused]] QSGTexture* createTextureFromGl(uint32_t handle, QSize size,
-                                                 QQuickWindow* window) {
-#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
-    return QNativeInterface::QSGOpenGLTexture::fromNative(handle, window, size);
-#elif (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
-    return window->createTextureFromNativeObject(
-        QQuickWindow::NativeObjectTexture, &handle, 0, size);
-#else
-    return window->createTextureFromId(handle, size);
-#endif
 }
 
 } // namespace
@@ -569,11 +549,10 @@ public slots:
 private:
     mpv_render_context* m_mpv_context { nullptr };
     mpv_handle*         m_mpv { nullptr };
-    // Only referenced by the Qt5 fallback codepath in render() / synchronize().
-    // The project targets Qt6 / Plasma 6, so the field is unused under -Wall,
-    // and -Werror would gate package builds.  Keep the field + the Qt5 branch
-    // intact for upstream forks that still need them.
-    [[maybe_unused]] QQuickWindow* m_window { nullptr };
+    // Only the Qt5 resetOpenGLState() branches in render() / synchronize()
+    // read this; the Qt6 build never does.  Kept for forks that build
+    // against Qt5.
+    QQuickWindow* m_window { nullptr };
 
     std::shared_ptr<MpvHandle> m_shared_mpv { nullptr };
 

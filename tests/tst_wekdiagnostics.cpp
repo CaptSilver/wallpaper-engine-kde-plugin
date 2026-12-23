@@ -4,6 +4,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QSignalSpy>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -20,6 +23,42 @@ class TestWekDiagnostics : public QObject {
     Q_OBJECT
 
 private:
+    // Builds a bundle through the async API and waits for it to settle.
+    // Returns the path, or empty on failure (lastError() says why).
+    static QString buildBundle(WekDiagnostics& diag, int timeoutMs = 30000) {
+        QSignalSpy ready(&diag, &WekDiagnostics::bundleReady);
+        QSignalSpy failed(&diag, &WekDiagnostics::bundleFailed);
+        if (! diag.startBundle()) return {};
+        (void)QTest::qWaitFor(
+            [&] {
+                return ! ready.isEmpty() || ! failed.isEmpty();
+            },
+            timeoutMs);
+        return ready.isEmpty() ? QString() : ready.first().first().toString();
+    }
+
+    // Writes an executable /bin/sh stub named `name` into `dir`.
+    static bool writeFakeTool(const QString& dir, const QString& name, const QByteArray& body) {
+        QFile script(dir + '/' + name);
+        if (! script.open(QIODevice::WriteOnly)) return false;
+        script.write("#!/bin/sh\n" + body);
+        script.close();
+        return script.setPermissions(script.permissions() | QFile::ExeOwner | QFile::ExeUser);
+    }
+
+    // Extracts one file from a bundle; empty string if it cannot be read.
+    static QString bundleFile(const QString& bundlePath, const QString& name) {
+        QTemporaryDir out;
+        if (! out.isValid()) return {};
+        QProcess tar;
+        tar.start(QStringLiteral("tar"),
+                  { QStringLiteral("-xzf"), bundlePath, QStringLiteral("-C"), out.path() });
+        if (! tar.waitForFinished(5000)) return {};
+        QFile f(out.filePath(name));
+        if (! f.open(QIODevice::ReadOnly)) return {};
+        return QString::fromUtf8(f.readAll());
+    }
+
     // Reports which line leaked, so a failure names the collector's output
     // instead of just the file.
     static QString firstLineContaining(const QString& text, const QString& needle) {
@@ -38,9 +77,9 @@ private slots:
 
     void testBundleContainsExpectedFiles() {
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
         QVERIFY2(! bundlePath.isEmpty(),
-                 qPrintable(QStringLiteral("saveBundle failed: ") + diag.lastError()));
+                 qPrintable(QStringLiteral("bundle failed: ") + diag.lastError()));
         QVERIFY(QFile::exists(bundlePath));
 
         // Crack the tar.gz; verify expected files inside.
@@ -120,11 +159,11 @@ private slots:
         qputenv("WEKDE_PIPELINE_DIAG", "1");
 
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
         qunsetenv("WEKDE_PIPELINE_DIAG");
         qunsetenv("WEKDE_TEST_PATH");
         QVERIFY2(! bundlePath.isEmpty(),
-                 qPrintable(QStringLiteral("saveBundle failed: ") + diag.lastError()));
+                 qPrintable(QStringLiteral("bundle failed: ") + diag.lastError()));
 
         QTemporaryDir extracted;
         QVERIFY(extracted.isValid());
@@ -231,12 +270,12 @@ WallpaperWorkShopId=1234567
         qputenv("HOME", isolatedHome.path().toLocal8Bit());
 
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
 
         qputenv("HOME", savedHome);
 
-        QVERIFY2(bundlePath.isEmpty(), "saveBundle must fail when its cache dir cannot be created");
-        QVERIFY2(! diag.lastError().isEmpty(), "a failed saveBundle must leave a reason behind");
+        QVERIFY2(bundlePath.isEmpty(), "the bundle must fail when its cache dir cannot be created");
+        QVERIFY2(! diag.lastError().isEmpty(), "a failed bundle must leave a reason behind");
         QVERIFY2(diag.lastError().contains(QStringLiteral("cache dir")),
                  qPrintable(diag.lastError()));
     }
@@ -285,12 +324,12 @@ WallpaperWorkShopId=1234567
         qputenv("HOME", isolatedHome.path().toLocal8Bit());
 
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
 
         qputenv("HOME", savedHome);
         KLocalizedString::clearLanguages();
 
-        QVERIFY2(bundlePath.isEmpty(), "saveBundle must fail when its cache dir cannot be created");
+        QVERIFY2(bundlePath.isEmpty(), "the bundle must fail when its cache dir cannot be created");
         QVERIFY2(diag.lastError().contains(QStringLiteral("MARKER-TRANSLATED-CACHEDIR")),
                  qPrintable(diag.lastError()));
     }
@@ -320,18 +359,18 @@ WallpaperWorkShopId=1234567
         qputenv("PATH", fakeBin.path().toLocal8Bit() + ':' + savedPath);
 
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
 
         qputenv("PATH", savedPath);
         qputenv("HOME", savedHome);
 
-        QVERIFY2(bundlePath.isEmpty(), "saveBundle must fail when tar fails");
+        QVERIFY2(bundlePath.isEmpty(), "the bundle must fail when tar fails");
         QVERIFY2(diag.lastError().contains(QStringLiteral("tar failed")),
                  qPrintable(diag.lastError()));
     }
 
     // The manifest used to walk QStandardPaths::CacheLocation +
-    // "/wallpaper-scene-renderer" — which is where saveBundle wrote its
+    // "/wallpaper-scene-renderer" — which is where the bundle code wrote its
     // tarballs, and is not where either renderer cache lives. Every shipped
     // bug report's "cache manifest" therefore described the previous bug
     // report. Two properties: it must see the real scene cache, and it must
@@ -347,9 +386,9 @@ WallpaperWorkShopId=1234567
         }
 
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
         QVERIFY2(! bundlePath.isEmpty(),
-                 qPrintable(QStringLiteral("saveBundle failed: ") + diag.lastError()));
+                 qPrintable(QStringLiteral("bundle failed: ") + diag.lastError()));
         const auto manifest = diag.collectCacheManifestForTest();
         QVERIFY2(manifest.contains(QStringLiteral("scene.spvs")), qPrintable(manifest));
         QVERIFY2(! manifest.contains(QStringLiteral("diag-")),
@@ -379,9 +418,9 @@ WallpaperWorkShopId=1234567
     // user if that destination is actually written.
     void testExportBundleWritesThePickedDestination() {
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
         QVERIFY2(! bundlePath.isEmpty(),
-                 qPrintable(QStringLiteral("saveBundle failed: ") + diag.lastError()));
+                 qPrintable(QStringLiteral("bundle failed: ") + diag.lastError()));
 
         QTemporaryDir dest;
         QVERIFY(dest.isValid());
@@ -401,9 +440,9 @@ WallpaperWorkShopId=1234567
     // clobber, so the destination has to be removed first.
     void testExportBundleOverwritesAnExistingDestination() {
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
         QVERIFY2(! bundlePath.isEmpty(),
-                 qPrintable(QStringLiteral("saveBundle failed: ") + diag.lastError()));
+                 qPrintable(QStringLiteral("bundle failed: ") + diag.lastError()));
 
         QTemporaryDir dest;
         QVERIFY(dest.isValid());
@@ -423,9 +462,9 @@ WallpaperWorkShopId=1234567
 
     void testExportBundleReportsUnwritableDestination() {
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
         QVERIFY2(! bundlePath.isEmpty(),
-                 qPrintable(QStringLiteral("saveBundle failed: ") + diag.lastError()));
+                 qPrintable(QStringLiteral("bundle failed: ") + diag.lastError()));
 
         // Parent directory does not exist, so the copy cannot succeed for
         // any uid — no root-vs-user divergence in the box.
@@ -439,9 +478,9 @@ WallpaperWorkShopId=1234567
 
     void testExportBundleRejectsNonLocalDestination() {
         WekDiagnostics diag;
-        const auto     bundlePath = diag.saveBundle();
+        const auto     bundlePath = buildBundle(diag);
         QVERIFY2(! bundlePath.isEmpty(),
-                 qPrintable(QStringLiteral("saveBundle failed: ") + diag.lastError()));
+                 qPrintable(QStringLiteral("bundle failed: ") + diag.lastError()));
 
         QVERIFY(
             ! diag.exportBundle(bundlePath, QUrl(QStringLiteral("sftp://host/tmp/picked.tar.gz"))));
@@ -460,15 +499,315 @@ WallpaperWorkShopId=1234567
         QVERIFY(! diag.lastError().isEmpty());
     }
 
-    void testGpuInfoReportsBothSectionHeaders() {
-        // The lspci / lsmod shell-outs may be missing in a stripped
-        // distrobox, but the two section headers are written
-        // unconditionally before either shells out -- a fresh QString from
-        // any other code path could never carry them.
-        WekDiagnostics diag;
-        const auto     gpu = diag.collectGpuInfoForTest();
+    void testGpuInfoKeepsOnlyGpuLinesUnderBothHeaders() {
+        const auto gpu = WekDiagnostics::gpuInfoForTest(
+            QStringLiteral("00:00.0 Host bridge: Foo\n"
+                           "03:00.0 VGA compatible controller: Bar\n"
+                           "\tKernel driver in use: amdgpu\n"),
+            QStringLiteral("Module Size Used by\namdgpu 100 1\nsnd_hda 5 0\n"));
         QVERIFY2(gpu.contains(QStringLiteral("=== lspci -k")), qPrintable(gpu));
         QVERIFY2(gpu.contains(QStringLiteral("=== lsmod (GPU modules) ===")), qPrintable(gpu));
+        QVERIFY2(gpu.contains(QStringLiteral("VGA compatible controller: Bar")), qPrintable(gpu));
+        QVERIFY2(! gpu.contains(QStringLiteral("Host bridge")), qPrintable(gpu));
+        QVERIFY2(gpu.contains(QStringLiteral("amdgpu 100 1")), qPrintable(gpu));
+        QVERIFY2(! gpu.contains(QStringLiteral("snd_hda")), qPrintable(gpu));
+    }
+
+    // A missing or hung lspci/lsmod used to leave an empty section that read
+    // like "no GPU"; it has to say the tool did not answer.
+    void testGpuInfoSaysWhenAToolDidNotAnswer() {
+        const auto gpu = WekDiagnostics::gpuInfoForTest(std::nullopt, std::nullopt);
+        QVERIFY2(gpu.contains(QStringLiteral("=== lspci -k")), qPrintable(gpu));
+        QVERIFY2(gpu.contains(QStringLiteral("=== lsmod (GPU modules) ===")), qPrintable(gpu));
+        QVERIFY2(gpu.contains(QStringLiteral("lspci unavailable or timed out.")), qPrintable(gpu));
+        QVERIFY2(gpu.contains(QStringLiteral("lsmod unavailable or timed out.")), qPrintable(gpu));
+    }
+
+    // The point of the async API: startBundle() returns before any tool has
+    // run, and the event loop keeps turning while the tools work. A tool that
+    // takes two seconds must not show up as a two-second stall.
+    void testStartBundleDoesNotBlockTheEventLoop() {
+        QTemporaryDir fakeBin;
+        QVERIFY(fakeBin.isValid());
+        QVERIFY(
+            writeFakeTool(fakeBin.path(), QStringLiteral("journalctl"), "sleep 1\necho slow\n"));
+        QTemporaryDir isolatedHome;
+        QVERIFY(isolatedHome.isValid());
+
+        const auto savedHome = qgetenv("HOME");
+        const auto savedPath = qgetenv("PATH");
+        qputenv("HOME", isolatedHome.path().toLocal8Bit());
+        qputenv("PATH", fakeBin.path().toLocal8Bit() + ':' + savedPath);
+
+        WekDiagnostics diag;
+        QSignalSpy     ready(&diag, &WekDiagnostics::bundleReady);
+        QSignalSpy     failed(&diag, &WekDiagnostics::bundleFailed);
+        int            ticks = 0;
+        QTimer         ticker;
+        QObject::connect(&ticker, &QTimer::timeout, [&ticks] {
+            ++ticks;
+        });
+        ticker.start(20);
+
+        QElapsedTimer started;
+        started.start();
+        const bool accepted     = diag.startBundle();
+        const auto startReturns = started.elapsed();
+        const bool settled      = ready.wait(30000);
+        const auto path         = settled ? ready.first().first().toString() : QString();
+
+        qputenv("PATH", savedPath);
+        qputenv("HOME", savedHome);
+
+        QVERIFY(accepted);
+        QVERIFY2(startReturns < 500, qPrintable(QString::number(startReturns) + " ms"));
+        QVERIFY2(settled, qPrintable(diag.lastError()));
+        QVERIFY2(ticks >= 20, qPrintable(QStringLiteral("only %1 ticks in ~1 s").arg(ticks)));
+        QVERIFY(failed.isEmpty());
+        QVERIFY(QFile::exists(path));
+        QFile::remove(path);
+    }
+
+    // A tool that never answers is killed at its timeout: the bundle is
+    // still produced, says which tool gave up, and the whole thing is not
+    // held up past that timeout (a destroyed QProcess would wait 30 s). The
+    // child must be dead while the object is still alive, and no QProcess
+    // may be left behind once the step objects are reaped.
+    void testHungToolIsKilledAndNoted() {
+        QTemporaryDir fakeBin;
+        QVERIFY(fakeBin.isValid());
+        QTemporaryDir pidDir;
+        QVERIFY(pidDir.isValid());
+        const QString pidFile = pidDir.filePath(QStringLiteral("vulkaninfo.pid"));
+        QVERIFY(writeFakeTool(fakeBin.path(),
+                              QStringLiteral("vulkaninfo"),
+                              "echo $$ > '" + pidFile.toLocal8Bit() + "'\nexec sleep 60\n"));
+        QTemporaryDir isolatedHome;
+        QVERIFY(isolatedHome.isValid());
+
+        const auto savedHome = qgetenv("HOME");
+        const auto savedPath = qgetenv("PATH");
+        qputenv("HOME", isolatedHome.path().toLocal8Bit());
+        qputenv("PATH", fakeBin.path().toLocal8Bit() + ':' + savedPath);
+
+        QElapsedTimer started;
+        started.start();
+        QString path;
+        qint64  elapsed     = 0;
+        qint64  destroyedAt = 0;
+        bool    childGone = false, noProcessesLeft = false;
+        {
+            WekDiagnostics diag;
+            path    = buildBundle(diag);
+            elapsed = started.elapsed();
+
+            QFile pf(pidFile);
+            QVERIFY(pf.open(QIODevice::ReadOnly));
+            const auto pid = pf.readAll().trimmed();
+            QVERIFY(! pid.isEmpty());
+            // Killed by the timeout path, not by ~QProcess when diag dies.
+            childGone = QTest::qWaitFor(
+                [&] {
+                    return ! QFileInfo::exists(QStringLiteral("/proc/") + QString::fromLatin1(pid));
+                },
+                2000);
+            noProcessesLeft = QTest::qWaitFor(
+                [&] {
+                    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                    return diag.findChildren<QProcess*>().isEmpty();
+                },
+                2000);
+        }
+        qputenv("PATH", savedPath);
+        qputenv("HOME", savedHome);
+        destroyedAt = started.elapsed();
+
+        QVERIFY(! path.isEmpty());
+        // vulkaninfo's timeout is 2 s; the other tools add well under a second.
+        QVERIFY2(elapsed < 4500, qPrintable(QString::number(elapsed) + " ms"));
+        QVERIFY2(childGone, "the hung tool kept running after its timeout");
+        QVERIFY2(noProcessesLeft, "finished steps must not leave QProcess objects behind");
+        QVERIFY2(destroyedAt - elapsed < 3000, "destroying the object blocked on the hung tool");
+
+        QVERIFY(bundleFile(path, QStringLiteral("vulkan-info.txt"))
+                    .contains(QStringLiteral("timed out")));
+        QFile::remove(path);
+    }
+
+    // Tools that are not installed must be reported as soon as the start
+    // fails, not after their timeouts, and each section must say so.
+    void testMissingToolsSettleAtOnceAndAreNoted() {
+        const auto tarPath  = QStandardPaths::findExecutable(QStringLiteral("tar"));
+        const auto gzipPath = QStandardPaths::findExecutable(QStringLiteral("gzip"));
+        if (tarPath.isEmpty()) QSKIP("no tar on this machine");
+        QTemporaryDir fakeBin;
+        QVERIFY(fakeBin.isValid());
+        QVERIFY(QFile::link(tarPath, fakeBin.filePath(QStringLiteral("tar"))));
+        // tar execs gzip for -z.
+        if (! gzipPath.isEmpty())
+            QVERIFY(QFile::link(gzipPath, fakeBin.filePath(QStringLiteral("gzip"))));
+        QTemporaryDir isolatedHome;
+        QVERIFY(isolatedHome.isValid());
+
+        const auto savedHome = qgetenv("HOME");
+        const auto savedPath = qgetenv("PATH");
+        qputenv("HOME", isolatedHome.path().toLocal8Bit());
+        qputenv("PATH", fakeBin.path().toLocal8Bit());
+
+        QElapsedTimer started;
+        started.start();
+        WekDiagnostics diag;
+        const auto     path    = buildBundle(diag);
+        const auto     elapsed = started.elapsed();
+
+        qputenv("PATH", savedPath);
+        qputenv("HOME", savedHome);
+
+        QVERIFY2(! path.isEmpty(), qPrintable(diag.lastError()));
+        QVERIFY2(elapsed < 1000, qPrintable(QString::number(elapsed) + " ms"));
+        const auto journal = bundleFile(path, QStringLiteral("journal.txt"));
+        const auto gpu     = bundleFile(path, QStringLiteral("gpu-info.txt"));
+        const auto vulkan  = bundleFile(path, QStringLiteral("vulkan-info.txt"));
+        QFile::remove(path);
+        QVERIFY2(journal.contains(QStringLiteral("unavailable")), qPrintable(journal));
+        QVERIFY2(gpu.contains(QStringLiteral("lspci unavailable")), qPrintable(gpu));
+        QVERIFY2(gpu.contains(QStringLiteral("lsmod unavailable")), qPrintable(gpu));
+        QVERIFY2(vulkan.contains(QStringLiteral("unavailable")), qPrintable(vulkan));
+    }
+
+    // vulkaninfo output is capped so one chatty driver cannot bloat the bundle.
+    void testVulkanInfoIsCapped() {
+        QTemporaryDir fakeBin;
+        QVERIFY(fakeBin.isValid());
+        QVERIFY(writeFakeTool(fakeBin.path(),
+                              QStringLiteral("vulkaninfo"),
+                              "head -c 30000 /dev/zero | tr '\\0' x\n"));
+        QTemporaryDir isolatedHome;
+        QVERIFY(isolatedHome.isValid());
+
+        const auto savedHome = qgetenv("HOME");
+        const auto savedPath = qgetenv("PATH");
+        qputenv("HOME", isolatedHome.path().toLocal8Bit());
+        qputenv("PATH", fakeBin.path().toLocal8Bit() + ':' + savedPath);
+
+        WekDiagnostics diag;
+        const auto     path = buildBundle(diag);
+
+        qputenv("PATH", savedPath);
+        qputenv("HOME", savedHome);
+
+        QVERIFY2(! path.isEmpty(), qPrintable(diag.lastError()));
+        const auto vulkan = bundleFile(path, QStringLiteral("vulkan-info.txt"));
+        QFile::remove(path);
+        QCOMPARE(vulkan.size(), 20000);
+    }
+
+    // An unusable temp directory has to be named in the failure.
+    void testTempDirFailureNamesTheCause() {
+        QTemporaryDir isolatedHome;
+        QVERIFY(isolatedHome.isValid());
+        const auto savedHome = qgetenv("HOME");
+        const auto savedTmp  = qgetenv("TMPDIR");
+        qputenv("HOME", isolatedHome.path().toLocal8Bit());
+        qputenv("TMPDIR", (isolatedHome.path() + QStringLiteral("/no/such/dir")).toLocal8Bit());
+
+        WekDiagnostics diag;
+        QSignalSpy     failed(&diag, &WekDiagnostics::bundleFailed);
+        QVERIFY(diag.startBundle());
+        const bool settled = failed.wait(30000);
+
+        qputenv("HOME", savedHome);
+        if (savedTmp.isNull())
+            qunsetenv("TMPDIR");
+        else
+            qputenv("TMPDIR", savedTmp);
+
+        QVERIFY(settled);
+        const auto reason = failed.first().first().toString();
+        QVERIFY2(reason.contains(QStringLiteral("temp dir")), qPrintable(reason));
+        QVERIFY2(! reason.trimmed().endsWith(QLatin1Char(':')), qPrintable(reason));
+    }
+
+    // A failure found before any tool runs is still reported from the event
+    // loop, after startBundle() has returned true.
+    void testEarlyFailureIsDeferredUntilStartReturns() {
+        QTemporaryDir isolatedHome;
+        QVERIFY(isolatedHome.isValid());
+        // Test mode puts the cache under $HOME/.qttest/cache; a file there
+        // makes the directory impossible to create.
+        QVERIFY(QDir().mkpath(isolatedHome.filePath(QStringLiteral(".qttest"))));
+        QFile blocker(isolatedHome.filePath(QStringLiteral(".qttest/cache")));
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        const auto savedHome = qgetenv("HOME");
+        qputenv("HOME", isolatedHome.path().toLocal8Bit());
+
+        WekDiagnostics diag;
+        QSignalSpy     failed(&diag, &WekDiagnostics::bundleFailed);
+        const bool     accepted = diag.startBundle();
+        const bool     syncEmit = ! failed.isEmpty();
+        const bool     refused  = ! diag.startBundle();
+        const bool     settled  = failed.wait(30000);
+
+        qputenv("HOME", savedHome);
+
+        QVERIFY(accepted);
+        QVERIFY2(! syncEmit, "bundleFailed fired before startBundle() returned");
+        QVERIFY2(refused, "a failing bundle still counts as running until it reports");
+        QVERIFY(settled);
+    }
+
+    // A second click while a bundle is being built must not start a second
+    // run over the same state.
+    void testStartBundleRefusesReentrantStart() {
+        WekDiagnostics diag;
+        QSignalSpy     ready(&diag, &WekDiagnostics::bundleReady);
+        QSignalSpy     failed(&diag, &WekDiagnostics::bundleFailed);
+        QVERIFY(diag.startBundle());
+        QVERIFY(! diag.startBundle());
+        QVERIFY(ready.wait(30000) || ! failed.isEmpty());
+        QCOMPARE(ready.size() + failed.size(), 1);
+        if (! ready.isEmpty()) QFile::remove(ready.first().first().toString());
+        // Settled, so a new bundle may start again.
+        QVERIFY(diag.startBundle());
+        QVERIFY(ready.wait(30000) || ! failed.isEmpty());
+        if (ready.size() > 1) QFile::remove(ready.last().first().toString());
+    }
+
+    // tar failing has to surface through bundleFailed, with lastError set
+    // before the signal fires.
+    void testTarFailureEmitsBundleFailedWithReason() {
+        QTemporaryDir fakeBin;
+        QVERIFY(fakeBin.isValid());
+        QVERIFY(writeFakeTool(
+            fakeBin.path(), QStringLiteral("tar"), "echo fake tar failure >&2\nexit 1\n"));
+        QTemporaryDir isolatedHome;
+        QVERIFY(isolatedHome.isValid());
+
+        const auto savedHome = qgetenv("HOME");
+        const auto savedPath = qgetenv("PATH");
+        qputenv("HOME", isolatedHome.path().toLocal8Bit());
+        qputenv("PATH", fakeBin.path().toLocal8Bit() + ':' + savedPath);
+
+        WekDiagnostics diag;
+        QSignalSpy     ready(&diag, &WekDiagnostics::bundleReady);
+        QSignalSpy     failed(&diag, &WekDiagnostics::bundleFailed);
+        QString        errorAtSignal;
+        QObject::connect(&diag, &WekDiagnostics::bundleFailed, [&] {
+            errorAtSignal = diag.lastError();
+        });
+        const bool started = diag.startBundle();
+        const bool settled = failed.wait(30000);
+
+        qputenv("PATH", savedPath);
+        qputenv("HOME", savedHome);
+
+        QVERIFY(started);
+        QVERIFY(settled);
+        QVERIFY(ready.isEmpty());
+        QVERIFY2(failed.first().first().toString().contains(QStringLiteral("fake tar failure")),
+                 qPrintable(failed.first().first().toString()));
+        QCOMPARE(errorAtSignal, failed.first().first().toString());
     }
 
     // QML's console.log/warn/error never reach journald in this

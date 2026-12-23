@@ -199,27 +199,42 @@ Flickable {
             text_color: Kirigami.Theme.textColor
             icon: '../../images/information-outline.svg'
 
-            // Where saveBundle() put the archive, kept until the save-as
-            // dialog comes back with a destination to copy it to.
+            // Where the bundle was built, kept until the save-as dialog
+            // comes back with a destination to copy it to.
             property string bundlePath: ""
+            // The bundle is built by child processes in the background; the
+            // button stays disabled until bundleReady or bundleFailed.
+            property bool bundleBusy: false
 
             actor: Button {
                 text: i18nc("@action:button save diagnostic bundle", "Save diagnostic bundle...")
+                enabled: !diagnosticRow.bundleBusy
                 onClicked: {
-                    diagnosticRow.bundlePath = diagnostics.saveBundle();
-                    if (diagnosticRow.bundlePath) {
-                        diagnosticStatus.text = "";
-                        // Pre-select the bundle's own filename so the picker
-                        // opens on it and the user only has to choose a folder.
-                        saveBundleDialog.selectedFile = localFileUrl(diagnosticRow.bundlePath);
-                        saveBundleDialog.open();
-                    } else {
-                        console.warn("[wek-diag] Bundle creation failed:",
-                                     diagnostics.lastError());
-                        diagnosticStatus.text = i18nc("@info diagnostic bundle creation failed, %1=reason",
-                                                      "Could not create bundle: %1",
-                                                      diagnostics.lastError());
+                    diagnosticRow.bundleBusy = true;
+                    diagnosticStatus.text = i18nc("@info diagnostic bundle is being collected", "Collecting diagnostics...");
+                    if (!diagnostics.startBundle()) {
+                        diagnosticRow.bundleBusy = false;
                     }
+                }
+            }
+
+            Connections {
+                target: diagnostics
+                function onBundleReady(path) {
+                    diagnosticRow.bundleBusy = false;
+                    diagnosticRow.bundlePath = path;
+                    diagnosticStatus.text = "";
+                    // Pre-select the bundle's own filename so the picker
+                    // opens on it and the user only has to choose a folder.
+                    saveBundleDialog.selectedFile = localFileUrl(path);
+                    saveBundleDialog.open();
+                }
+                function onBundleFailed(reason) {
+                    diagnosticRow.bundleBusy = false;
+                    console.warn("[wek-diag] Bundle creation failed:", reason);
+                    diagnosticStatus.text = i18nc("@info diagnostic bundle creation failed, %1=reason",
+                                                  "Could not create bundle: %1",
+                                                  reason);
                 }
             }
 

@@ -1,11 +1,12 @@
 // Stub of the C++ WekDiagnostics class for QML test harnesses.
 //
-// Production: collects journal / GPU / Vulkan / redacted cfg / cache
-// manifest into a .tar.gz under $XDG_CACHE_HOME and returns the path,
+// Production: startBundle() collects journal / GPU / Vulkan / redacted cfg /
+// cache manifest into a .tar.gz under $XDG_CACHE_HOME in the background and
+// later emits bundleReady(path) or bundleFailed(reason); exportBundle()
 // then copies that archive to the destination the user picks in the
 // save-as dialog. Tests don't have journalctl / vulkaninfo / a real
-// cache dir, so the stub returns a deterministic fake path and records
-// the export call instead of touching the filesystem.
+// cache dir, so the stub settles at once with a deterministic fake
+// path (or failure) and records the export call instead of touching the filesystem.
 //
 // lastError() is a function here because it is a Q_INVOKABLE in
 // production — a plain property would let a caller's `lastError()` pass
@@ -14,7 +15,15 @@ import QtQuick
 
 QtObject {
     property string nextBundlePath: "/tmp/wekde-stub-diag.tar.gz"
-    property int    saveBundleCallCount: 0
+    property int    startBundleCallCount: 0
+
+    // true: startBundle() settles at once. false: it stays pending until the
+    // test calls settle(), so the busy state of the UI can be observed.
+    property bool   settleImmediately: true
+    property bool   bundlePending: false
+
+    signal bundleReady(string path)
+    signal bundleFailed(string reason)
 
     // Failure injection: set nextBundlePath to "" for a create failure or
     // exportSucceeds to false for a copy failure; nextLastError is what
@@ -46,9 +55,25 @@ QtObject {
         pauseTransitionLog.push({ source: String(source), playing: !!playing });
     }
 
-    function saveBundle() {
-        ++saveBundleCallCount;
-        return nextBundlePath;
+    function startBundle() {
+        ++startBundleCallCount;
+        if (bundlePending)
+            return false;
+        bundlePending = true;
+        if (settleImmediately)
+            settle();
+        return true;
+    }
+
+    // Finishes a pending startBundle() with the outcome nextBundlePath selects.
+    function settle() {
+        if (!bundlePending)
+            return;
+        bundlePending = false;
+        if (nextBundlePath === "")
+            bundleFailed(nextLastError);
+        else
+            bundleReady(nextBundlePath);
     }
 
     function exportBundle(srcPath, dest) {

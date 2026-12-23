@@ -2246,7 +2246,7 @@ TestCase {
     // it there, and a bundle that never got created has to say so in the
     // dialog rather than only in the journal.
     function _findDiagnostics() {
-        return _firstByPredicate(c => c && typeof c.saveBundle === "function" &&
+        return _firstByPredicate(c => c && typeof c.startBundle === "function" &&
                                       typeof c.exportBundle === "function");
     }
 
@@ -2279,7 +2279,7 @@ TestCase {
         diag.exportBundleCallCount = 0;
 
         btn.clicked();
-        verify(diag.saveBundleCallCount > 0, "the button must create a bundle");
+        verify(diag.startBundleCallCount > 0, "the button must create a bundle");
 
         // Emulate the user picking a different directory in the picker.
         try { dlg.selectedFile = "file:///tmp/wekde-picked-elsewhere.tar.gz"; } catch (e) {}
@@ -2318,6 +2318,45 @@ TestCase {
         diag.nextLastError = "";
         btn.clicked();
         compare(shown.text, "", "a successful create must clear the previous failure message");
+    }
+
+    // While the bundle is being built the button must be disabled and say so;
+    // either outcome has to bring it back.
+    function _checkBusyUntilSettled(diag, btn, path) {
+        diag.settleImmediately = false;
+        diag.nextBundlePath = path;
+        diag.nextLastError = "busy-test-error";
+        verify(btn.enabled, "button starts enabled");
+        btn.clicked();
+        verify(!btn.enabled, "button must be disabled while the bundle is built");
+        const status = _firstByPredicate(c => c && typeof c.text === "string" &&
+                                              c.text.indexOf("Collecting diagnostics...") >= 0);
+        verify(status !== null, "status must read 'Collecting diagnostics...' while busy");
+        diag.settle();
+        verify(btn.enabled, "button must be enabled again once the bundle settles");
+        diag.settleImmediately = true;
+        return status;
+    }
+
+    function test_aboutPageSaveBundle_buttonIsBusyUntilReady() {
+        const diag = _findDiagnostics();
+        verify(diag !== null, "WekDiagnostics unreachable from cfg tree");
+        const btn = _findSaveBundleButton();
+        verify(btn !== null, "'Save diagnostic bundle...' button unreachable from cfg tree");
+        const status = _checkBusyUntilSettled(diag, btn, "/tmp/wekde-stub-diag.tar.gz");
+        compare(status.text, "", "a ready bundle clears the busy text");
+    }
+
+    function test_aboutPageSaveBundle_buttonIsBusyUntilFailed() {
+        const diag = _findDiagnostics();
+        verify(diag !== null, "WekDiagnostics unreachable from cfg tree");
+        const btn = _findSaveBundleButton();
+        verify(btn !== null, "'Save diagnostic bundle...' button unreachable from cfg tree");
+        const status = _checkBusyUntilSettled(diag, btn, "");
+        verify(status.text.indexOf("busy-test-error") >= 0,
+               "a failed bundle replaces the busy text with the reason");
+        diag.nextBundlePath = "/tmp/wekde-stub-diag.tar.gz";
+        diag.nextLastError = "";
     }
 
     function test_aboutPageSaveBundle_prefillSurvivesPunctuationInCachePath() {

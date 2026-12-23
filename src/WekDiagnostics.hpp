@@ -1,7 +1,16 @@
 #pragma once
+#include <QByteArray>
+#include <QList>
+#include <QMap>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
+#include <functional>
+#include <memory>
+#include <optional>
+
+class QTemporaryDir;
 
 namespace wekde
 {
@@ -14,8 +23,8 @@ namespace wekde
 // relocate it.
 //
 // Redaction:
-//   - Home path -> <HOME> in every bundle file, applied once in saveBundle()
-//     so a new collector cannot forget it.
+//   - Home path -> <HOME> in every bundle file, applied once when the bundle is
+//     assembled, so a new collector cannot forget it.
 //   - cfg_* fields with paths (SteamLibraryPath, WallpaperSource,
 //     VideoFolderPath) -> <REDACTED>.
 //   - Only WEKDE_/QT_/KDE_/XDG_/MESA_/AMD_VULKAN_/NVIDIA_/VK_ env vars
@@ -26,18 +35,29 @@ public:
     explicit WekDiagnostics(QObject* parent = nullptr);
     ~WekDiagnostics() override;
 
-    // Synchronous (~3-5 seconds total — journalctl tail is the slow part).
-    // Returns the absolute path to the created bundle, or empty string on
-    // failure (with lastError() populated).
-    Q_INVOKABLE QString saveBundle();
+    // Starts building a bundle and returns at once; the external tools
+    // (journalctl, lspci, lsmod, vulkaninfo, tar) run one at a time as
+    // child processes driven by the event loop, so the GUI thread this is
+    // called from (plasmashell's, in production) never blocks on them. A tool
+    // that overruns its timeout is killed and its section says so.
+    // Exactly one of bundleReady / bundleFailed follows, always from the
+    // event loop after this returns true; lastError() is populated before
+    // bundleFailed. Returns false, emitting nothing, when a bundle is
+    // already being built.
+    Q_INVOKABLE bool startBundle();
 
-    // Copies a bundle created by saveBundle() to the destination the user
+    // Copies a bundle created by startBundle() to the destination the user
     // picked in the save-as dialog. Returns false with lastError()
     // populated; clears lastError() on success.
     Q_INVOKABLE bool exportBundle(const QString& srcPath, const QUrl& dest);
 
     Q_INVOKABLE QString lastError() const { return m_lastError; }
 
+signals:
+    void bundleReady(const QString& path);
+    void bundleFailed(const QString& reason);
+
+public:
     // Logs a pause-chain state change to the journal via qCInfo (unlike
     // QML's console.log/warn/error, which never reach journald in this
     // environment — see main.qml's pause-source wiring). One line per
@@ -60,7 +80,10 @@ public:
     // production QML API.
     QString        collectPluginEnvForTest() { return collectPluginEnv(); }
     QString        collectRedactedCfgForTest() { return collectRedactedCfg(); }
-    QString        collectGpuInfoForTest() { return collectGpuInfo(); }
+    static QString gpuInfoForTest(const std::optional<QString>& lspciOut,
+                                  const std::optional<QString>& lsmodOut) {
+        return buildGpuInfo(lspciOut, lsmodOut);
+    }
     QString        collectCacheManifestForTest() { return collectCacheManifest(); }
     QString        collectPipelineDiagForTest() { return collectPipelineDiag(); }
     static QString scrubHomePathsForTest(const QString& text, const QString& homePath) {
@@ -68,9 +91,35 @@ public:
     }
 
 private:
-    QString collectJournal();
-    QString collectGpuInfo();
-    QString collectVulkanInfo();
+    struct ProcResult {
+        bool       ok       = false; // finished in time; false on timeout, crash or no such tool
+        int        exitCode = -1;
+        QByteArray out;
+        QByteArray err;
+    };
+    struct Step {
+        QString     key;
+        QString     program;
+        QStringList args;
+        int         timeoutMs;
+    };
+
+    // Runs one child process and calls `done` from the event loop when it
+    // finishes, fails to start, or overruns `timeoutMs`. An overrun is killed
+    // and abandoned rather than waited on (a destroyed QProcess blocks up to
+    // 30 s on a child that will not die); it is reaped whenever it does.
+    void runStep(const QString& program, const QStringList& args, int timeoutMs,
+                 std::function<void(const ProcResult&)> done);
+    void runNextCollectStep();
+    void finishCollect();
+    void runTar();
+    void failBundle(const QString& reason);
+    // Assembles gpu-info.txt from lspci/lsmod output; nullopt = the tool
+    // was unavailable or timed out.
+    static QString buildGpuInfo(const std::optional<QString>& lspciOut,
+                                const std::optional<QString>& lsmodOut);
+    static QString toolText(const ProcResult& r, const QString& failure, int capBytes = -1);
+
     QString collectPluginEnv();
     QString collectRedactedCfg();
     QString collectCacheManifest();
@@ -79,10 +128,15 @@ private:
     // Replaces the user's home path with <HOME>. Every collector's output
     // goes through this on its way into the bundle.
     static QString scrubHomePaths(const QString& text, const QString& homePath);
-    bool           pack(const QString& outPath, const QMap<QString, QByteArray>& files);
 
-    QString m_lastError;
-    bool    m_verboseVote = false;
+    QString                        m_lastError;
+    bool                           m_bundleRunning = false;
+    QString                        m_outPath;
+    QList<Step>                    m_steps;
+    int                            m_stepIndex = 0;
+    QMap<QString, ProcResult>      m_results;
+    std::unique_ptr<QTemporaryDir> m_stagingDir;
+    bool                           m_verboseVote = false;
 };
 
 } // namespace wekde

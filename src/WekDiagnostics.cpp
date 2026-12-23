@@ -8,6 +8,8 @@
 #include <QFileInfo>
 #include <QMap>
 #include <QProcess>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QLoggingCategory>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
@@ -58,23 +60,138 @@ void WekDiagnostics::setVerboseLogging(bool enabled) {
     applyVerboseLogging();
 }
 
-QString WekDiagnostics::saveBundle() {
+bool WekDiagnostics::startBundle() {
+    if (m_bundleRunning) return false;
     QDir dir(cache_paths::diagnosticsDir());
     if (! dir.exists()) {
         if (! dir.mkpath(QStringLiteral("."))) {
-            m_lastError = i18nc("@info diagnostic error, %1=cache directory",
-                                "Failed to create cache dir: %1",
-                                dir.absolutePath());
-            return {};
+            // Reported from the event loop so a caller sees the same
+            // "true, then one signal" sequence on every path.
+            m_bundleRunning   = true;
+            const auto reason = i18nc("@info diagnostic error, %1=cache directory",
+                                      "Failed to create cache dir: %1",
+                                      dir.absolutePath());
+            QMetaObject::invokeMethod(
+                this,
+                [this, reason] {
+                    failBundle(reason);
+                },
+                Qt::QueuedConnection);
+            return true;
         }
     }
-    const auto ts  = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
-    const auto out = QStringLiteral("%1/diag-%2.tar.gz").arg(dir.absolutePath(), ts);
+    const auto ts = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    m_outPath     = QStringLiteral("%1/diag-%2.tar.gz").arg(dir.absolutePath(), ts);
+
+    m_bundleRunning = true;
+    m_stepIndex     = 0;
+    m_results.clear();
+    m_steps = {
+        { QStringLiteral("journal"),
+          QStringLiteral("journalctl"),
+          { QStringLiteral("--user-unit"),
+            QStringLiteral("plasma-plasmashell"),
+            QStringLiteral("-n"),
+            QStringLiteral("5000"),
+            QStringLiteral("--no-pager") },
+          3000 },
+        { QStringLiteral("lspci"), QStringLiteral("lspci"), { QStringLiteral("-k") }, 1000 },
+        { QStringLiteral("lsmod"), QStringLiteral("lsmod"), {}, 1000 },
+        { QStringLiteral("vulkan"),
+          QStringLiteral("vulkaninfo"),
+          { QStringLiteral("--summary") },
+          2000 },
+    };
+    runNextCollectStep();
+    return true;
+}
+
+void WekDiagnostics::failBundle(const QString& reason) {
+    m_lastError = reason;
+    m_stagingDir.reset();
+    m_bundleRunning = false;
+    emit bundleFailed(reason);
+}
+
+void WekDiagnostics::runStep(const QString& program, const QStringList& args, int timeoutMs,
+                             std::function<void(const ProcResult&)> done) {
+    auto* proc  = new QProcess(this);
+    auto* timer = new QTimer(proc);
+    timer->setSingleShot(true);
+
+    // finished, a failed start and the timeout can each fire; the first one
+    // settles the step and the others are ignored.
+    auto settled = std::make_shared<bool>(false);
+    auto settle  = [proc, timer, settled, done](bool ok, bool abandon) {
+        if (*settled) return;
+        *settled = true;
+        timer->stop();
+        ProcResult r;
+        r.ok = ok;
+        if (ok) {
+            r.exitCode = proc->exitCode();
+            r.out      = proc->readAllStandardOutput();
+            r.err      = proc->readAllStandardError();
+        }
+        if (abandon) {
+            QObject::disconnect(proc, nullptr, nullptr, nullptr);
+            QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+            proc->kill();
+        } else {
+            proc->deleteLater();
+        }
+        done(r);
+    };
+
+    connect(proc, &QProcess::finished, this, [settle](int, QProcess::ExitStatus status) {
+        settle(status == QProcess::NormalExit, false);
+    });
+    connect(proc, &QProcess::errorOccurred, this, [settle](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) settle(false, false);
+    });
+    connect(timer, &QTimer::timeout, this, [settle] {
+        settle(false, true);
+    });
+
+    proc->start(program, args);
+    timer->start(timeoutMs);
+}
+
+void WekDiagnostics::runNextCollectStep() {
+    if (m_stepIndex >= m_steps.size()) {
+        finishCollect();
+        return;
+    }
+    const Step step = m_steps.at(m_stepIndex++);
+    runStep(step.program, step.args, step.timeoutMs, [this, key = step.key](const ProcResult& r) {
+        m_results.insert(key, r);
+        runNextCollectStep();
+    });
+}
+
+QString WekDiagnostics::toolText(const ProcResult& r, const QString& failure, int capBytes) {
+    if (! r.ok) return failure;
+    const auto text = QString::fromUtf8(r.out);
+    return capBytes >= 0 ? text.left(capBytes) : text;
+}
+
+void WekDiagnostics::finishCollect() {
+    const auto asOpt = [this](const QString& key) -> std::optional<QString> {
+        const auto& r = m_results.value(key);
+        if (! r.ok) return std::nullopt;
+        return QString::fromUtf8(r.out);
+    };
 
     QMap<QString, QString> collected;
-    collected[QStringLiteral("journal.txt")]             = collectJournal();
-    collected[QStringLiteral("gpu-info.txt")]            = collectGpuInfo();
-    collected[QStringLiteral("vulkan-info.txt")]         = collectVulkanInfo();
+    collected[QStringLiteral("journal.txt")] =
+        toolText(m_results.value(QStringLiteral("journal")),
+                 QStringLiteral("journalctl timed out or unavailable."));
+    collected[QStringLiteral("gpu-info.txt")] =
+        buildGpuInfo(asOpt(QStringLiteral("lspci")), asOpt(QStringLiteral("lsmod")));
+    collected[QStringLiteral("vulkan-info.txt")] =
+        toolText(m_results.value(QStringLiteral("vulkan")),
+                 QStringLiteral("vulkaninfo unavailable or timed out."),
+                 20000); // 20KB cap
     collected[QStringLiteral("plugin-env.txt")]          = collectPluginEnv();
     collected[QStringLiteral("plugin-cfg-redacted.txt")] = collectRedactedCfg();
     collected[QStringLiteral("cache-manifest.txt")]      = collectCacheManifest();
@@ -84,23 +201,58 @@ QString WekDiagnostics::saveBundle() {
     if (! pipelineDiag.isEmpty()) {
         collected[QStringLiteral("pipeline-diag.txt")] = pipelineDiag;
     }
+    m_results.clear();
+
+    m_stagingDir = std::make_unique<QTemporaryDir>(
+        QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
+        QStringLiteral("/wek-diag-XXXXXX"));
+    if (! m_stagingDir->isValid()) {
+        failBundle(i18nc("@info diagnostic error, %1=temp directory",
+                         "Failed to create temp dir: %1",
+                         m_stagingDir->errorString()));
+        return;
+    }
 
     // The one place every collector's output passes through. Journal lines,
     // cache listings and the "couldn't read X" strings all carry the home
     // path, so scrubbing per collector only ever covered whichever one
     // remembered to.
-    const QString             home = QDir::homePath();
-    QMap<QString, QByteArray> files;
+    const QString home = QDir::homePath();
     for (auto it = collected.cbegin(); it != collected.cend(); ++it) {
-        files[it.key()] = scrubHomePaths(it.value(), home).toUtf8();
+        QFile staging(m_stagingDir->filePath(it.key()));
+        if (! staging.open(QIODevice::WriteOnly)) {
+            failBundle(i18nc("@info diagnostic error, %1=staging file path",
+                             "Failed to write staging file: %1",
+                             staging.fileName()));
+            return;
+        }
+        staging.write(scrubHomePaths(it.value(), home).toUtf8());
     }
+    runTar();
+}
 
-    if (! pack(out, files)) {
-        // m_lastError set by pack().
-        return {};
-    }
-    m_lastError.clear();
-    return out;
+void WekDiagnostics::runTar() {
+    runStep(QStringLiteral("tar"),
+            { QStringLiteral("-czf"),
+              m_outPath,
+              QStringLiteral("-C"),
+              m_stagingDir->path(),
+              QStringLiteral(".") },
+            5000,
+            [this](const ProcResult& r) {
+                if (! r.ok || r.exitCode != 0) {
+                    failBundle(i18nc("@info diagnostic error, %1=tar exit code, %2=stderr",
+                                     "tar failed: exitCode=%1, stderr=%2",
+                                     r.exitCode,
+                                     r.ok ? QString::fromUtf8(r.err)
+                                          : QStringLiteral("timed out or could not start")));
+                    return;
+                }
+                m_stagingDir.reset();
+                m_lastError.clear();
+                m_bundleRunning = false;
+                emit bundleReady(m_outPath);
+            });
 }
 
 bool WekDiagnostics::exportBundle(const QString& srcPath, const QUrl& dest) {
@@ -137,54 +289,29 @@ bool WekDiagnostics::exportBundle(const QString& srcPath, const QUrl& dest) {
     return true;
 }
 
-QString WekDiagnostics::collectJournal() {
-    QProcess p;
-    p.start(QStringLiteral("journalctl"),
-            { QStringLiteral("--user-unit"),
-              QStringLiteral("plasma-plasmashell"),
-              QStringLiteral("-n"),
-              QStringLiteral("5000"),
-              QStringLiteral("--no-pager") });
-    if (! p.waitForFinished(3000)) {
-        return QStringLiteral("journalctl timed out or unavailable.");
-    }
-    return QString::fromUtf8(p.readAllStandardOutput());
-}
-
-QString WekDiagnostics::collectGpuInfo() {
-    QProcess lspci;
-    lspci.start(QStringLiteral("lspci"), { QStringLiteral("-k") });
-    lspci.waitForFinished(1000);
-    const auto lspciOut = QString::fromUtf8(lspci.readAllStandardOutput());
-
-    QProcess lsmod;
-    lsmod.start(QStringLiteral("lsmod"), {});
-    lsmod.waitForFinished(1000);
-    const auto lsmodOut = QString::fromUtf8(lsmod.readAllStandardOutput());
-
+QString WekDiagnostics::buildGpuInfo(const std::optional<QString>& lspciOut,
+                                     const std::optional<QString>& lsmodOut) {
     QStringList out;
     out << QStringLiteral("=== lspci -k (VGA/3D entries) ===");
-    QRegularExpression vgaRe(QStringLiteral("^.*(VGA|3D|Display|DRM).*$"),
-                             QRegularExpression::MultilineOption);
-    auto               m = vgaRe.globalMatch(lspciOut);
-    while (m.hasNext()) out << m.next().captured(0);
+    if (! lspciOut) {
+        out << QStringLiteral("lspci unavailable or timed out.");
+    } else {
+        QRegularExpression vgaRe(QStringLiteral("^.*(VGA|3D|Display|DRM).*$"),
+                                 QRegularExpression::MultilineOption);
+        auto               m = vgaRe.globalMatch(*lspciOut);
+        while (m.hasNext()) out << m.next().captured(0);
+    }
 
     out << QString() << QStringLiteral("=== lsmod (GPU modules) ===");
-    QRegularExpression modRe(QStringLiteral("^(nvidia|nouveau|amdgpu|radeon|i915|xe)\\b.*$"),
-                             QRegularExpression::MultilineOption);
-    m = modRe.globalMatch(lsmodOut);
-    while (m.hasNext()) out << m.next().captured(0);
-
-    return out.join('\n');
-}
-
-QString WekDiagnostics::collectVulkanInfo() {
-    QProcess p;
-    p.start(QStringLiteral("vulkaninfo"), { QStringLiteral("--summary") });
-    if (! p.waitForFinished(2000)) {
-        return QStringLiteral("vulkaninfo unavailable or timed out.");
+    if (! lsmodOut) {
+        out << QStringLiteral("lsmod unavailable or timed out.");
+    } else {
+        QRegularExpression modRe(QStringLiteral("^(nvidia|nouveau|amdgpu|radeon|i915|xe)\\b.*$"),
+                                 QRegularExpression::MultilineOption);
+        auto               m = modRe.globalMatch(*lsmodOut);
+        while (m.hasNext()) out << m.next().captured(0);
     }
-    return QString::fromUtf8(p.readAllStandardOutput()).left(20000); // 20KB cap
+    return out.join('\n');
 }
 
 QString WekDiagnostics::collectPluginEnv() {
@@ -310,42 +437,6 @@ QString WekDiagnostics::scrubHomePaths(const QString& text, const QString& homeP
     QString out = text;
     for (const QString& p : spellings) out.replace(p, QStringLiteral("<HOME>"));
     return out;
-}
-
-bool WekDiagnostics::pack(const QString& outPath, const QMap<QString, QByteArray>& files) {
-    const auto tempDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
-                         QStringLiteral("/wek-diag-") +
-                         QDateTime::currentDateTime().toString(QStringLiteral("hhmmss"));
-    if (! QDir().mkpath(tempDir)) {
-        m_lastError = i18nc(
-            "@info diagnostic error, %1=temp directory", "Failed to create temp dir: %1", tempDir);
-        return false;
-    }
-    for (auto it = files.begin(); it != files.end(); ++it) {
-        QFile staging(tempDir + '/' + it.key());
-        if (! staging.open(QIODevice::WriteOnly)) {
-            m_lastError = i18nc("@info diagnostic error, %1=staging file path",
-                                "Failed to write staging file: %1",
-                                staging.fileName());
-            QDir(tempDir).removeRecursively();
-            return false;
-        }
-        staging.write(it.value());
-    }
-    QProcess tar;
-    tar.start(
-        QStringLiteral("tar"),
-        { QStringLiteral("-czf"), outPath, QStringLiteral("-C"), tempDir, QStringLiteral(".") });
-    const bool ok = tar.waitForFinished(5000);
-    QDir(tempDir).removeRecursively();
-    if (! ok || tar.exitCode() != 0) {
-        m_lastError = i18nc("@info diagnostic error, %1=tar exit code, %2=stderr",
-                            "tar failed: exitCode=%1, stderr=%2",
-                            tar.exitCode(),
-                            QString::fromUtf8(tar.readAllStandardError()));
-        return false;
-    }
-    return true;
 }
 
 } // namespace wekde

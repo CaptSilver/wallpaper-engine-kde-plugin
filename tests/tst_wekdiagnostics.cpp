@@ -892,6 +892,84 @@ WallpaperWorkShopId=1234567
         }
         QVERIFY(! wallpaper::LogInfoEnabled());
     }
+
+    // QTemporaryDir uses a random 0700 directory so pre-planted predictable
+    // symlinks under TMPDIR can never be reused or truncate a victim file,
+    // and no wek-diag-* staging dir remains after a successful bundle.
+    void testStagingDirIgnoresPlantedSymlinksAndCleansUp() {
+        QTemporaryDir scratchTmp;
+        QVERIFY(scratchTmp.isValid());
+        const QString    victimPath = scratchTmp.filePath(QStringLiteral("victim.txt"));
+        const QByteArray victimData("KEEP-INTACT-12345");
+        {
+            QFile v(victimPath);
+            QVERIFY(v.open(QIODevice::WriteOnly));
+            v.write(victimData);
+        }
+        const QDateTime now = QDateTime::currentDateTime();
+        for (int s = 0; s <= 5; ++s) {
+            const QString planted = scratchTmp.filePath(
+                QStringLiteral("wek-diag-") + now.addSecs(s).toString(QStringLiteral("HHmmss")));
+            QVERIFY(QDir().mkpath(planted));
+            QFile::setPermissions(
+                planted,
+                QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
+                    QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup |
+                    QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther);
+            QVERIFY(QFile::link(victimPath, planted + QStringLiteral("/journal.txt")));
+        }
+
+        QTemporaryDir isolatedHome;
+        QVERIFY(isolatedHome.isValid());
+        const auto savedHome = qgetenv("HOME");
+        const auto savedTmp  = qgetenv("TMPDIR");
+        qputenv("HOME", isolatedHome.path().toLocal8Bit());
+        qputenv("TMPDIR", scratchTmp.path().toLocal8Bit());
+
+        WekDiagnostics diag;
+        const auto     bundlePath = buildBundle(diag);
+
+        qputenv("HOME", savedHome);
+        if (savedTmp.isNull())
+            qunsetenv("TMPDIR");
+        else
+            qputenv("TMPDIR", savedTmp);
+
+        QVERIFY2(! bundlePath.isEmpty(), qPrintable(diag.lastError()));
+        QFile v(victimPath);
+        QVERIFY(v.open(QIODevice::ReadOnly));
+        QCOMPARE(v.readAll(), victimData);
+        // Only the 6 pre-planted wek-diag-HHMMSS dirs may exist; no random
+        // QTemporaryDir staging directory should survive finishCollect/runTar.
+        const auto leftovers =
+            QDir(scratchTmp.path()).entryList({ QStringLiteral("wek-diag-*") }, QDir::Dirs);
+        QCOMPARE(leftovers.size(), 6);
+        QFile::remove(bundlePath);
+    }
+
+    // Short/failed staging writes must fail the bundle with lastError set
+    // instead of silently packing truncated files.
+    void testWriteStagingFileRejectsShortOrUnwritableFile() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString err;
+        // A directory path cannot be opened/written as a staging file.
+        QVERIFY(! WekDiagnostics::writeStagingFileForTest(dir.path(), QByteArray("abc"), &err));
+        QVERIFY(! err.isEmpty());
+        const QString good = dir.filePath(QStringLiteral("ok.txt"));
+        err.clear();
+        QVERIFY(WekDiagnostics::writeStagingFileForTest(good, QByteArray("hello"), &err));
+        QVERIFY(err.isEmpty());
+        QFile f(good);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArray("hello"));
+        if (QFile::exists(QStringLiteral("/dev/full"))) {
+            err.clear();
+            QVERIFY(! WekDiagnostics::writeStagingFileForTest(
+                QStringLiteral("/dev/full"), QByteArray("hello"), &err));
+            QVERIFY(! err.isEmpty());
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWekDiagnostics)

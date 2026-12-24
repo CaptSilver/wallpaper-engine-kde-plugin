@@ -89,6 +89,10 @@ public:
     static QString scrubHomePathsForTest(const QString& text, const QString& homePath) {
         return scrubHomePaths(text, homePath);
     }
+    static bool writeStagingFileForTest(const QString& path, const QByteArray& bytes,
+                                        QString* errorOut) {
+        return writeStagingFile(path, bytes, errorOut);
+    }
 
 private:
     struct ProcResult {
@@ -128,6 +132,7 @@ private:
     // Replaces the user's home path with <HOME>. Every collector's output
     // goes through this on its way into the bundle.
     static QString scrubHomePaths(const QString& text, const QString& homePath);
+    static bool writeStagingFile(const QString& path, const QByteArray& bytes, QString* errorOut);
 
     QString                        m_lastError;
     bool                           m_bundleRunning = false;

@@ -219,16 +219,33 @@ void WekDiagnostics::finishCollect() {
     // remembered to.
     const QString home = QDir::homePath();
     for (auto it = collected.cbegin(); it != collected.cend(); ++it) {
-        QFile staging(m_stagingDir->filePath(it.key()));
-        if (! staging.open(QIODevice::WriteOnly)) {
-            failBundle(i18nc("@info diagnostic error, %1=staging file path",
-                             "Failed to write staging file: %1",
-                             staging.fileName()));
+        const QString    path  = m_stagingDir->filePath(it.key());
+        const QByteArray bytes = scrubHomePaths(it.value(), home).toUtf8();
+        QString          writeErr;
+        if (! writeStagingFile(path, bytes, &writeErr)) {
+            failBundle(i18nc("@info diagnostic error, %1=staging file path, %2=reason",
+                             "Failed to write staging file %1: %2",
+                             path,
+                             writeErr));
             return;
         }
-        staging.write(scrubHomePaths(it.value(), home).toUtf8());
     }
     runTar();
+}
+
+bool WekDiagnostics::writeStagingFile(const QString& path, const QByteArray& bytes,
+                                      QString* errorOut) {
+    QFile staging(path);
+    if (! staging.open(QIODevice::WriteOnly)) {
+        if (errorOut) *errorOut = staging.errorString();
+        return false;
+    }
+    const qint64 written = staging.write(bytes);
+    if (written != bytes.size() || ! staging.flush()) {
+        if (errorOut) *errorOut = staging.errorString();
+        return false;
+    }
+    return true;
 }
 
 void WekDiagnostics::runTar() {

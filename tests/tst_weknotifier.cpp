@@ -1,9 +1,24 @@
 #include <QtTest>
 #include <QDBusConnection>
 #include <QFile>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStringList>
 #include "../src/WekNotifier.hpp"
 
 using namespace wekde;
+
+namespace
+{
+QStringList extractMatches(const QString& text, const QRegularExpression& re) {
+    QSet<QString> ids;
+    auto          it = re.globalMatch(text);
+    while (it.hasNext()) ids.insert(it.next().captured(1));
+    QStringList sorted = ids.values();
+    sorted.sort();
+    return sorted;
+}
+} // namespace
 
 class TestWekNotifier : public QObject {
     Q_OBJECT
@@ -47,23 +62,40 @@ private slots:
         QVERIFY(true);
     }
 
-    // Verify the event ids match wek.notifyrc.  Parse the notifyrc
-    // and assert each [Event/<id>] is referenced.
+    // Verify WekNotifier.cpp's KNotification event ids match the [Event/<id>]
+    // groups in data/<component>.notifyrc as equal sets.
     void testEventIdsMatchNotifyrc() {
-        QFile f(QStringLiteral(WEK_SOURCE_DIR "/data/wek.notifyrc"));
-        QVERIFY2(f.open(QIODevice::ReadOnly),
-                 qPrintable(QStringLiteral("Failed to open wek.notifyrc at ") + f.fileName()));
-        const auto contents = QString::fromUtf8(f.readAll());
-        QVERIFY(contents.contains(QStringLiteral("[Event/wallpaperLoadFailed]")));
-        QVERIFY(contents.contains(QStringLiteral("[Event/playlistAdvanced]")));
-        QVERIFY(contents.contains(QStringLiteral("[Event/assetsMissing]")));
-        QVERIFY(contents.contains(QStringLiteral("[Event/backendUnavailable]")));
-        QVERIFY(contents.contains(QStringLiteral("[Event/wallpaperStillPaused]")));
+        const QString component = QString::fromUtf8(WekNotifier::componentNameLiteral());
+        QCOMPARE(component, QStringLiteral("wek"));
+        const QString notifyrcPath =
+            QStringLiteral(WEK_SOURCE_DIR "/data/") + component + QStringLiteral(".notifyrc");
+        QVERIFY2(QFile::exists(notifyrcPath), qPrintable(notifyrcPath));
+
+        QFile srcFile(QStringLiteral(WEK_SOURCE_DIR "/src/WekNotifier.cpp"));
+        QVERIFY2(
+            srcFile.open(QIODevice::ReadOnly),
+            qPrintable(QStringLiteral("Failed to open WekNotifier.cpp at ") + srcFile.fileName()));
+        const QStringList sourceIds =
+            extractMatches(QString::fromUtf8(srcFile.readAll()),
+                           QRegularExpression(QStringLiteral(
+                               "new KNotification\\(QStringLiteral\\(\"(\\w+)\"\\)\\)")));
+        QVERIFY2(! sourceIds.isEmpty(), "source event-id regex matched nothing");
+
+        QFile rcFile(notifyrcPath);
+        QVERIFY2(rcFile.open(QIODevice::ReadOnly),
+                 qPrintable(QStringLiteral("Failed to open notifyrc at ") + rcFile.fileName()));
+        const QStringList notifyrcIds =
+            extractMatches(QString::fromUtf8(rcFile.readAll()),
+                           QRegularExpression(QStringLiteral(R"(^\[Event/(\w+)\])"),
+                                              QRegularExpression::MultilineOption));
+        QVERIFY2(! notifyrcIds.isEmpty(), "notifyrc event-id regex matched nothing");
+
+        QCOMPARE(sourceIds, notifyrcIds);
     }
 
     // Verify playlistAdvanced defaults to Action=None (no popup) so a
-    // 30-item playlist on a 5-min cycle doesn't spam the tray. Other three
-    // events default to Action=Popup because they're actionable failures.
+    // 30-item playlist on a 5-min cycle doesn't spam the tray. The other
+    // four events default to Action=Popup because they're actionable notices.
     void testPlaylistAdvancedDefaultsToNoPopup() {
         QFile f(QStringLiteral(WEK_SOURCE_DIR "/data/wek.notifyrc"));
         QVERIFY(f.open(QIODevice::ReadOnly));

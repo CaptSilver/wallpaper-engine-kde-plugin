@@ -634,9 +634,10 @@ add_test(NAME tst_activityhelper COMMAND tst_activityhelper -v2)
 
 # ── WekNotifier unit tests ────────────────────────────────────────────────────
 # Pure non-crash + notifyrc-contract checks for the QML-facing KNotification
-# wrapper.  Requires KF6::Notifications + a session bus for the four "does
-# not crash" cases (skipped via QSKIP when no bus is available — distrobox
-# without dbus-launch).  The notifyrc-content tests run regardless of bus.
+# wrapper.  Requires KF6::Notifications + a session bus for the five "does
+# not crash" smoke cases (wrapped in dbus-run-session so notifications never
+# hit the real desktop; QSKIP fallback when no bus is available).  The
+# notifyrc-content tests run regardless of bus.
 find_package(KF6Notifications QUIET)
 find_package(Qt6 COMPONENTS DBus QUIET)
 if(KF6Notifications_FOUND AND Qt6DBus_FOUND)
@@ -660,7 +661,14 @@ if(KF6Notifications_FOUND AND Qt6DBus_FOUND)
             -fpass-plugin=${MULL_PLUGIN_PATH}
             -g -grecord-command-line)
     endif()
-    add_test(NAME tst_weknotifier COMMAND tst_weknotifier -v2)
+    find_program(DBUS_RUN_SESSION dbus-run-session)
+    if(DBUS_RUN_SESSION)
+        add_test(NAME tst_weknotifier
+            COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:tst_weknotifier> -v2)
+    else()
+        message(STATUS "dbus-run-session not found — tst_weknotifier runs without a private bus")
+        add_test(NAME tst_weknotifier COMMAND tst_weknotifier -v2)
+    endif()
     set_tests_properties(tst_weknotifier PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 else()

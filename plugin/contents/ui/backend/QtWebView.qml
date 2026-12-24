@@ -241,9 +241,10 @@ Item {
     // directory, and whichever one starts loading second silently stalls,
     // wedging that name for the rest of the process. Two views can easily
     // want the same wallpaper's profile alive at once: the same web
-    // wallpaper on two monitors, or a web-to-web swap, where main.qml's
-    // loader keeps the outgoing backend (and its profile) alive for up to
-    // 100 ms after the incoming one is created. WebProfileRegistry fixes
+    // wallpaper on two monitors, or a web-to-web swap, where main.qml keeps
+    // the outgoing backend (and its profile) alive until the incoming one
+    // shows its first frame, then fades it out for 250 ms (handoffTimeout
+    // caps the whole overlap at 25 s). WebProfileRegistry fixes
     // that by handing every view of a wallpaper the SAME live profile
     // object, looked up by workshop id instead of built fresh per view; the
     // file:// interceptor and the cache cap (50 MiB, DiskHttpCache) are
@@ -262,10 +263,10 @@ Item {
 
         function handle(view, origin, feature) {
             const px = webItem.pyext;
-            const wid = background.workshopid;
+            const wid = webItem.workshopId;
             const key = String(feature);
-            if (! px || ! px.read_wallpaper_config) {
-                // Pyext not ready — safe default: deny.
+            if (! wid || ! px || ! px.read_wallpaper_config) {
+                // Missing frozen workshop id or pyext not ready — safe default: deny.
                 view.grantFeaturePermission(origin, feature, false);
                 return;
             }

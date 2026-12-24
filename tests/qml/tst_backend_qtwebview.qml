@@ -597,6 +597,51 @@ TestCase {
             "no pyext must deny safely");
     }
 
+    function test_featurePermission_usesFrozenWorkshopIdNotLiveBackground() {
+        const wev = _findWebEngineView();
+        verify(wev !== null);
+        background.workshopid = "sec-web2-frozen-A";
+        web.workshopId = "sec-web2-frozen-A"; // breaks binding to background.workshopid
+        background.workshopid = "sec-web2-frozen-B";
+
+        const readIds = [];
+        web._persistDecisionForTest = function() {};
+        web.pyext = {
+            read_wallpaper_config: function(id) {
+                readIds.push(id);
+                const cfg = (id === "sec-web2-frozen-B")
+                    ? { permissions: { "1": "allow" } }
+                    : { permissions: { "1": "deny" } };
+                return { then: function(cb) { cb(cfg); return { catch: function() {} }; } };
+            },
+            write_wallpaper_config: function() {}
+        };
+        web._lastPermissionDialog = null;
+        try {
+            const before = wev.grantPermissionCount;
+            wev.featurePermissionRequested("file:///tmp/fake_wallpaper.html", 1);
+            compare(readIds.length, 1);
+            compare(readIds[0], "sec-web2-frozen-A",
+                "permission lookup must use frozen webItem.workshopId, not background.workshopid");
+            compare(wev.grantPermissionCount, before + 1);
+            compare(wev.lastGrantArgs.allow, false, "A denies even though B allows");
+
+            // Empty workshopId must deny without reading or writing config.
+            readIds.length = 0;
+            let wroteConfig = false;
+            web.pyext.write_wallpaper_config = function() { wroteConfig = true; };
+            web.workshopId = "";
+            wev.featurePermissionRequested("file:///tmp/fake_wallpaper.html", 1);
+            compare(readIds.length, 0, "empty workshopId must not read wallpaper config");
+            compare(wroteConfig, false, "empty workshopId must not write wallpaper config");
+            compare(wev.lastGrantArgs.allow, false, "empty workshopId must deny safely");
+        } finally {
+            // Restore live binding even if an assertion fails above.
+            web._persistDecisionForTest = null;
+            web.workshopId = Qt.binding(function() { return background.workshopid; });
+        }
+    }
+
     // ── JS console + onerror bridge ─────────────────────────────────────────
     // The production handler forwards (level, msg, line, src) to QML console
     // with a [WEK-page LEVELTAG] prefix.  We assert against the

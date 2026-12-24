@@ -199,6 +199,42 @@ run
 check "H  submodule branch is not detached" "$(git -C "$repo/src/backend_scene" symbolic-ref HEAD 2>&1)" \
     test "$(git -C "$repo/src/backend_scene" symbolic-ref -q HEAD)" = "refs/heads/work"
 
+# I. Tracked relative symlink inside a submodule: packed with its exact target
+# both when the clone starts with an uninitialised submodule and when populated.
+sym_sub="$scratch/sym-sub-src"
+sym_base="$scratch/sym-base"
+git init -q -b main "$sym_sub"
+printf 'target\n' > "$sym_sub/a.txt"
+ln -s a.txt "$sym_sub/link.txt"
+printf 'project(x)\n' > "$sym_sub/CMakeLists.txt"
+git -C "$sym_sub" add -A && git -C "$sym_sub" commit -q -m symlink
+git init -q -b main "$sym_base"
+printf '1.0\n' > "$sym_base/VERSION"
+mkdir -p "$sym_base/rpm"
+printf 'Name: x\nVersion: 0\nRelease: 1\n\n%%changelog\n' > "$sym_base/rpm/wek.spec"
+git -C "$sym_base" add -A && git -C "$sym_base" commit -q -m init
+git -C "$sym_base" submodule add -q "$sym_sub" src/backend_scene
+git -C "$sym_base" commit -q -m "add symlink submodule"
+
+for clone_mode in no-submodules populated; do
+    n=$((n + 1))
+    repo="$scratch/case$n"; out="$scratch/out$n"
+    git clone -q "$sym_base" "$repo"
+    [[ "$clone_mode" == "no-submodules" ]] || git -C "$repo" submodule update -q --init
+    mkdir -p "$out"
+    run
+    extract_dir="$scratch/extract$n"; mkdir -p "$extract_dir"
+    link_target=""
+    if [[ -n "$tarball" && -f "$tarball" ]]; then
+        tar -xzf "$tarball" -C "$extract_dir" "$NAME-$version/src/backend_scene/link.txt" 2>/dev/null || true
+        link_target="$(readlink "$extract_dir/$NAME-$version/src/backend_scene/link.txt" 2>/dev/null || true)"
+    fi
+    check "I  symlink in submodule ($clone_mode): rc=0" "rc=$rc $(cat "$err")" test "$rc" -eq 0
+    check "I  symlink in submodule ($clone_mode): target preserved as a.txt" \
+        "got='$link_target' $(cat "$err")" \
+        test "$link_target" = "a.txt"
+done
+
 echo
 echo "make-srpm submodule self-test: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

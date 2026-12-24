@@ -151,15 +151,6 @@ if [[ "$newest" -gt "$commit_epoch" ]]; then
     echo "make-srpm.sh: --allow-skew given, publishing it anyway." >&2
 fi
 
-# --transform rewrites hard-link targets as well as member names, so a tracked
-# symlink would come out of the tarball pointing somewhere new.  There are none
-# today; fail loudly rather than ship a quietly broken archive if that changes.
-if git ls-files -s --recurse-submodules | awk '$1 == "120000" { found = 1 } END { exit !found }'; then
-    echo "make-srpm.sh: tracked symlinks found — --transform would rewrite their targets" >&2
-    git ls-files -s --recurse-submodules | awk '$1 == "120000" { print "  " $4 }' >&2
-    exit 1
-fi
-
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -221,7 +212,7 @@ topdir="${NAME}-${version}"
 tarball="${outdir}/${topdir}.tar.gz"
 git ls-files -z --recurse-submodules \
     | tar --create --null --files-from=- \
-          --transform="s,^,${topdir}/," \
+          --transform="flags=rhS;s,^,${topdir}/," \
           --owner=0 --group=0 --numeric-owner \
           --mtime="@${commit_epoch}" \
           --file="${work}/src.tar"

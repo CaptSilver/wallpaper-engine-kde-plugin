@@ -21,6 +21,7 @@ REAL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 RUN_SH="$REAL_ROOT/tools/scripts/fuzz/run.sh"
 BUDGET_LIB="$REAL_ROOT/tools/scripts/lib/fuzz_corpus_budget.sh"
 PREFLIGHT="$REAL_ROOT/tools/scripts/preflight.sh"
+VERDICT_LIB="$REAL_ROOT/tools/scripts/lib/fuzz_run_verdict.sh"
 PASS=0
 FAIL=0
 TMPS=()
@@ -135,6 +136,34 @@ diag3="$(printf 'call sites found:\n%s\nold inline-loop occurrences: %s\n' \
     "${call_lines:-<none>}" "$old_loop_count")"
 report "preflight wires the shared budget check into its fuzz-corpus loop, not just a comment mention" \
     "$ok3" "$diag3"
+
+# 4. fuzz_run_verdict turns (artifact_count, fuzzer_rc) into ok/fail so a
+#    fuzzer killed without writing a crash file cannot read as clean.
+verdict_of() {
+    (source "$VERDICT_LIB" && fuzz_run_verdict "$1" "$2" "$3" "$4" "$5") 2>&1
+}
+v_ok="$(verdict_of 0 0 FakeTarget 20 build/sub/fuzz-crashes/)"
+v_find="$(verdict_of 2 1 FakeTarget 20 build/sub/fuzz-crashes/)"
+v_kill="$(verdict_of 0 137 FakeTarget 20 build/sub/fuzz-crashes/)"
+ok4=1
+[[ "$v_ok" == $'ok\t'* ]] || ok4=0
+[[ "$v_find" == $'fail\t'* ]] && grep -qiF 'finding' <<<"$v_find" || ok4=0
+[[ "$v_kill" == $'fail\t'* ]] && grep -qF 'exited 137 with no artifact' <<<"$v_kill" || ok4=0
+diag4="$(printf '(0,0)=%s\n(2,1)=%s\n(0,137)=%s\n' "$v_ok" "$v_find" "$v_kill")"
+report "fuzz_run_verdict flags findings and non-zero exits with no artifact" "$ok4" "$diag4"
+
+# 5. preflight.sh's fuzz smoke leg captures the fuzzer exit code instead of
+#    discarding it with `| tail -8" || true`.
+bad_tail="$(grep -nE 'tail -8"[[:space:]]*\|\|[[:space:]]*true' "$PREFLIGHT" || true)"
+has_frc="$(grep -nE '\|\|[[:space:]]*frc=\$\?' "$PREFLIGHT" || true)"
+has_verdict_call="$(grep -nE '^[^#]*fuzz_run_verdict ' "$PREFLIGHT" || true)"
+ok5=1
+[[ -z "$bad_tail" ]] || ok5=0
+[[ -n "$has_frc" ]] || ok5=0
+[[ -n "$has_verdict_call" ]] || ok5=0
+diag5="$(printf 'discarded exits:\n%s\nfrc capture:\n%s\nverdict call:\n%s\n' \
+    "${bad_tail:-<none>}" "${has_frc:-<none>}" "${has_verdict_call:-<none>}")"
+report "preflight captures fuzzer exit status and routes it through fuzz_run_verdict" "$ok5" "$diag5"
 
 echo
 if [[ "$FAIL" -gt 0 ]]; then

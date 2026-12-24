@@ -88,6 +88,7 @@ _PF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$_PF_DIR/lib/mem.sh"
 source "$_PF_DIR/lib/coverage_gate.sh"
 source "$_PF_DIR/lib/fuzz_corpus_budget.sh"
+source "$_PF_DIR/lib/fuzz_run_verdict.sh"
 source "$_PF_DIR/lib/gate_marker.sh"
 source "$_PF_DIR/lib/pkg_stamp.sh"
 source "$_PF_DIR/lib/mutation_rc.sh"
@@ -1205,25 +1206,20 @@ if [[ "$NO_FUZZ" == "0" ]]; then
         corpus="build/sub/fuzz-corpus-$target"
         mkdir -p "$corpus"
         seed_dir="tests/fuzz_corpus/$target/seed"
-        # libFuzzer exits non-zero on first finding (which is what we want for a
-        # gate). set -o pipefail inside dbox preserves that exit through tail.
+        # libFuzzer exits non-zero on first finding (or if killed / OOM / unable
+        # to start).  set -o pipefail inside dbox carries that exit status out
+        # through tail so we can capture it in frc instead of discarding it.
         # Pass the checked-in seed dir as a read-only secondary corpus when
         # present; libFuzzer accepts multiple positional corpora and uses the
         # first writable one for newly-discovered mutants.
-        if [[ -d "$seed_dir" ]]; then
-            dbox "set -o pipefail; $binary $corpus $seed_dir \
-                    -max_total_time=$FUZZ_SECS -timeout=15 -max_len=65536 \
-                    -malloc_limit_mb=1024 -rss_limit_mb=2048 \
-                    -artifact_prefix=$crash_dir/ -print_final_stats=1 2>&1 \
-                  | tail -8" || true
-        else
-            # No checked-in seeds for this target — fall back to cold-start.
-            dbox "set -o pipefail; $binary $corpus \
-                    -max_total_time=$FUZZ_SECS -timeout=15 -max_len=65536 \
-                    -malloc_limit_mb=1024 -rss_limit_mb=2048 \
-                    -artifact_prefix=$crash_dir/ -print_final_stats=1 2>&1 \
-                  | tail -8" || true
-        fi
+        corpus_args="$corpus"
+        [[ -d "$seed_dir" ]] && corpus_args="$corpus $seed_dir"
+        frc=0
+        dbox "set -o pipefail; $binary $corpus_args \
+                -max_total_time=$FUZZ_SECS -timeout=15 -max_len=65536 \
+                -malloc_limit_mb=1024 -rss_limit_mb=2048 \
+                -artifact_prefix=$crash_dir/ -print_final_stats=1 2>&1 \
+              | tail -8" || frc=$?
         artifacts=$(find "$crash_dir" -maxdepth 1 -type f \
             \( -name 'crash-*' -o -name 'oom-*' \
                -o -name 'timeout-*' -o -name 'leak-*' \) 2>/dev/null | wc -l)
@@ -1234,9 +1230,13 @@ if [[ "$NO_FUZZ" == "0" ]]; then
                 \( -name 'crash-*' -o -name 'oom-*' \
                    -o -name 'timeout-*' -o -name 'leak-*' \) \
                 -printf '  %f\n' | sort
-            fail "fuzz_$target found $artifacts new finding(s) — replay with: $binary $crash_dir/<artifact>"
         fi
-        ok "fuzz_$target: ${FUZZ_SECS}s clean"
+        IFS=$'\t' read -r vlevel vmsg < <(fuzz_run_verdict "$artifacts" "$frc" "$target" "$FUZZ_SECS" "$crash_dir/")
+        if [[ "$vlevel" == "ok" ]]; then
+            ok "$vmsg"
+        else
+            fail "${vmsg:-fuzz_$target verdict helper produced no output}"
+        fi
     done
 fi
 

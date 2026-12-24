@@ -229,4 +229,108 @@ TestCase {
                "banner must read 'Filtered Library is active', got: " + banner.text);
         page.cfg_ActivePlaylistId = "";
     }
+
+    function _findDirSizeControl() {
+        return _findFirstByPredicate(page, n =>
+            n && typeof n.refreshDirSize === "function");
+    }
+
+    function _findDescriptionArea() {
+        return _findFirstByPredicate(page, n =>
+            n && typeof n.loadDescription === "function");
+    }
+
+    function test_staleDirSizeReplyDoesNotOverwriteNewerSelection() {
+        const fh = cfg.pyext.helper;
+        verify(fh !== null);
+        const ctrl = _findDirSizeControl();
+        verify(ctrl !== null);
+        const savedDefer = fh.deferDirSize;
+        fh.deferDirSize = true;
+        fh.pendingDirSize = [];
+
+        rc.wpmodel = { path: "file:///ws/431960/1001", workshopid: "1001", filename: "scene.pkg", type: "scene" };
+        rc.wpmodel = { path: "file:///ws/431960/1002", workshopid: "1002", filename: "scene.pkg", type: "scene" };
+        verify(fh.pendingDirSize.length >= 2);
+        const idxA = fh.pendingDirSize.length - 2;
+        const idxB = fh.pendingDirSize.length - 1;
+
+        fh.resolvePendingDirSize(idxB, 2048);
+        wait(20);
+        const textB = ctrl.contentItem.text;
+        fh.resolvePendingDirSize(idxA, 999999999);
+        wait(20);
+        compare(ctrl.contentItem.text, textB, "late reply for A overwrote B's dir size");
+
+        // Invalid path after A must stay hidden even if A resolves late.
+        rc.wpmodel = { path: "file:///ws/431960/1001", workshopid: "1001", filename: "scene.pkg", type: "scene" };
+        const idxA2 = fh.pendingDirSize.length - 1;
+        rc.wpmodel = { path: "", workshopid: "", filename: "", type: "" };
+        compare(ctrl.visible, false);
+        fh.resolvePendingDirSize(idxA2, 4096);
+        wait(20);
+        compare(ctrl.visible, false, "late reply for A showed badge for invalid selection");
+
+        fh.deferDirSize = savedDefer;
+        fh.pendingDirSize = [];
+    }
+
+    function test_staleProjectReadsDoNotOverwriteUserPropsOrDescription() {
+        const fh = cfg.pyext.helper;
+        verify(fh !== null);
+        const upg = _findUserPropsGroup();
+        const desc = _findDescriptionArea();
+        verify(upg !== null && desc !== null);
+        const savedDefer = fh.deferReads;
+        fh.deferReads = true;
+        fh.pendingReads = [];
+
+        // Trigger A then B and deliver B before A to verify stale replies are ignored.
+        const projA = JSON.stringify({
+            description: "DescA",
+            general: { properties: { pA: { type: "bool", text: "A", value: true } } }
+        });
+        const projB = JSON.stringify({
+            description: "DescB",
+            general: { properties: { pB: { type: "bool", text: "B", value: false } } }
+        });
+        const findIndices = (needle) => {
+            const out = [];
+            for (let i = 0; i < fh.pendingReads.length; i++)
+                if (fh.pendingReads[i].path === needle) out.push(i);
+            return out;
+        };
+
+        rc.wpmodel = { path: "file:///ws/431960/1001", workshopid: "1001", filename: "scene.pkg", type: "scene" };
+        const a1 = findIndices("/ws/431960/1001/project.json");
+        rc.wpmodel = { path: "file:///ws/431960/1002", workshopid: "1002", filename: "scene.pkg", type: "scene" };
+        const b1 = findIndices("/ws/431960/1002/project.json");
+        verify(a1.length > 0 && b1.length > 0);
+
+        for (const idx of b1) fh.resolvePendingRead(idx, projB, true);
+        wait(20);
+        for (const idx of a1) fh.resolvePendingRead(idx, projA, true);
+        wait(20);
+        verify(upg.propDefaults.hasOwnProperty("pB"), "late A reply overwrote B propDefaults");
+        compare(desc.text.indexOf("DescB") >= 0, true, "late A reply overwrote B description");
+
+        // Late failure for A must not wipe B.
+        const beforeA2 = fh.pendingReads.length;
+        rc.wpmodel = { path: "file:///ws/431960/1001", workshopid: "1001", filename: "scene.pkg", type: "scene" };
+        rc.wpmodel = { path: "file:///ws/431960/1002", workshopid: "1002", filename: "scene.pkg", type: "scene" };
+        const lateFailA = [];
+        const freshB = [];
+        for (let i = beforeA2; i < fh.pendingReads.length; i++) {
+            if (fh.pendingReads[i].path === "/ws/431960/1001/project.json") lateFailA.push(i);
+            if (fh.pendingReads[i].path === "/ws/431960/1002/project.json") freshB.push(i);
+        }
+        for (const idx of freshB) fh.resolvePendingRead(idx, projB, true);
+        wait(20);
+        for (const idx of lateFailA) fh.resolvePendingRead(idx, "", false);
+        wait(20);
+        verify(upg.propDefaults.hasOwnProperty("pB"), "late A failure cleared B propDefaults");
+
+        fh.deferReads = savedDefer;
+        fh.pendingReads = [];
+    }
 }

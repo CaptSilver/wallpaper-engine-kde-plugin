@@ -87,11 +87,30 @@ QtObject {
         // promises immediately without a QSignalSpy/wait.
         Qt.callLater(() => stub.thumbnailReady(videoPath, outPath, true));
     }
+    // Opt-in deferred mode so tests can resolve dirSize/read requests out of
+    // order (default false keeps existing callLater behavior intact).
+    property bool deferDirSize: false
+    property bool deferReads: false
+    property var  pendingDirSize: []
+    property var  pendingReads: []
+    function resolvePendingDirSize(idx, bytes) {
+        const p = pendingDirSize[idx];
+        stub.dirSizeReady(p.path, bytes);
+    }
+    function resolvePendingRead(idx, contents, ok) {
+        const p = pendingReads[idx];
+        stub.fileReadReady(p.path, contents, ok);
+    }
+
     // Fire dirSizeReady via callLater so get_dir_size's promise resolves without
     // a QSignalSpy/wait (mirrors the generateThumbnail stub).
     function requestDirSize(path, depth) {
         requestDirSizeCount += 1;
         lastRequestDirSizeArgs = { path: path, depth: depth };
+        if (deferDirSize) {
+            pendingDirSize = pendingDirSize.concat([{ path: path, depth: depth }]);
+            return;
+        }
         Qt.callLater(() => stub.dirSizeReady(path, 0));
     }
     // Fire fileReadReady via callLater so readfile()'s promise resolves
@@ -101,6 +120,10 @@ QtObject {
     function requestReadFile(path) {
         requestReadFileCount += 1;
         lastRequestReadFilePath = path;
+        if (deferReads) {
+            pendingReads = pendingReads.concat([{ path: path }]);
+            return;
+        }
         Qt.callLater(() => stub.fileReadReady(path, _readReturns, true));
     }
     function watchWallpaperDir(path) {

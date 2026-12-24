@@ -610,16 +610,22 @@ RowLayout {
                             color: Kirigami.Theme.textColor
                             font.capitalization: Font.Capitalize
                         }
+                        property int _dirSizeGen: 0
                         function refreshDirSize() {
+                            const gen = ++_dirSizeGen;
                             const dir = right_content.wpmodel ? right_content.wpmodel.path : "";
                             if (!dir || !dir.match(Common.regex_path_check)) {
                                 control_dir_size.visible = false;
                                 return;
                             }
                             pyext.get_dir_size(Common.urlNative(dir)).then(res => {
+                                if (gen !== control_dir_size._dirSizeGen) return;
                                 dirSizeText.text = Utils.prettyBytes(res);
                                 control_dir_size.visible = true;
-                            }).catch(reason => console.error(reason));
+                            }).catch(reason => {
+                                if (gen !== control_dir_size._dirSizeGen) return;
+                                console.error(reason);
+                            });
                         }
                         Connections {
                             target: right_content
@@ -1155,13 +1161,20 @@ RowLayout {
                     // _loadProps). Keyed on the full, unfiltered property set.
                     property var propDefaults: ({})
 
+                    // Stored on a non-notifying JS object so _loadProps can bump
+                    // the generation without reading and writing a reactive
+                    // property inside its own binding (which causes a loop).
+                    property var _loadPropsState: ({ gen: 0 })
                     property bool _loadProps: {
+                        const state = user_props_group._loadPropsState;
+                        const gen = ++state.gen;
                         // Force re-evaluation when workshopid changes
                         const wid = workshopid;
                         const wpPath = right_content.wpmodel.path;
                         const projectPath = Common.getWpModelProjectPath(right_content.wpmodel);
                         if (wid && wpPath && wpPath.match(Common.regex_path_check)) {
                             pyext.readfile(Common.urlNative(projectPath)).then(value => {
+                                if (gen !== state.gen) return;
                                 const project = Utils.parseJson(value);
                                 if (project && project.general && project.general.properties) {
                                     const props = project.general.properties;
@@ -1218,6 +1231,7 @@ RowLayout {
                                     propDefaults = {};
                                 }
                             }).catch(reason => {
+                                if (gen !== state.gen) return;
                                 console.error(`read project.json error: ${reason}`);
                                 userProperties = [];
                                 propDefaults = {};
@@ -1543,17 +1557,23 @@ RowLayout {
                     text: ''
                     color: Kirigami.Theme.textColor
 
+                    property int _descGen: 0
                     function loadDescription() {
+                        const gen = ++_descGen;
                         const path = Common.getWpModelProjectPath(right_content.wpmodel);
                         if (path) {
                             pyext.readfile(Common.urlNative(path)).then(value => {
+                                if (gen !== descriptionTextArea._descGen) return;
                                 const project = Utils.parseJson(value);
                                 const desc = project && project.description ? project.description : '';
                                 descriptionTextArea.visible = Boolean(desc);
                                 if (descriptionTextArea.visible) {
                                     descriptionTextArea.text = BBCode.parser.parse(desc);
                                 }
-                            }).catch(reason => console.error(`read '${path}' error\n`, reason));
+                            }).catch(reason => {
+                                if (gen !== descriptionTextArea._descGen) return;
+                                console.error(`read '${path}' error\n`, reason);
+                            });
                         } else {
                             descriptionTextArea.visible = false;
                         }

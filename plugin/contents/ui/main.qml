@@ -137,29 +137,25 @@ Rectangle {
     // window, battery saving or the locker still wants the renderer idle.
     property bool   ok: !playlistController.userPaused
                        && !windowModel.reqPause && !powerSource.reqPause
+                       && !ttyMonitor.sleeping
                        && !(lockMonitor.active
                             && wallpaper.configuration.ScreenSaverPolicy === 1)
 
     // detect TTY switch and pause wallpaper(s)
     TTYSwitchMonitor {
         id: ttyMonitor
-        // Pause/resume the active backend on VT switch or sleep.  The wallpaper
-        // is backendLoader.item, which can be null mid-load, so guard it.  The
-        // handler must be a value assignment: a `function onTtySwitch(sleep)`
+        // The handler must be a value assignment: a `function onTtySwitch(sleep)`
         // declared in an object body is just a method — QML only auto-connects
-        // that form inside a Connections element, so this ran as dead code.
-        // Waking goes through autoPause() rather than a bare play() so every
-        // other pause source (user pause, fullscreen window, battery, locker)
-        // still gets a veto on the way back.
+        // that form inside a Connections element. background.ok reads
+        // ttyMonitor.sleeping directly, so okChanged -> autoPause dispatches
+        // pause and resume uniformly with every other pause source.
         onTtySwitch: function(sleep) {
             if (sleep) {
                 console.log("Preparing for sleep (possibly a VT switch)");
                 diagnostics.logPauseTransition("tty", false);
-                if (backendLoader.item) backendLoader.item.pause();
             } else {
                 console.log("Waking up (VT switch back)");
                 diagnostics.logPauseTransition("tty", true);
-                background.autoPause();
             }
         }
     }

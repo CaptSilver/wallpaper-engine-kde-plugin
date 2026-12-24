@@ -5,6 +5,7 @@
 // `ttySwitch(bool)` signal and dedupes same-state calls.
 
 #include "TTYSwitchMonitor.hpp"
+#include <QDBusVariant>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
@@ -35,6 +36,8 @@ private slots:
     void sessionActiveAndPrepareForSleep_combineWithOrSemantics();
     void sessionPropertiesChangedConnect_signatureCompilesWithMatchingSlot();
     void handleSessionPropertiesChanged_filtersInterfaceAndExtractsActive();
+    void parseSessionActiveReply_extractsBoolAndRejectsInvalid();
+    void handleSessionActiveQueried_appliesInitialFalseAndIgnoresStale();
 };
 
 void TestTTYSwitchMonitor::initialState_isAwake() {
@@ -221,6 +224,48 @@ void TestTTYSwitchMonitor::handleSessionPropertiesChanged_filtersInterfaceAndExt
     mon.handleSessionPropertiesChanged(
         "org.freedesktop.login1.Session", { { "IdleHint", true } }, {});
     QCOMPARE(spy.count(), 1);
+}
+
+void TestTTYSwitchMonitor::parseSessionActiveReply_extractsBoolAndRejectsInvalid() {
+    auto activeFalse = TTYSwitchMonitor::parseSessionActiveReply(QVariant(false));
+    QVERIFY(activeFalse.has_value());
+    QCOMPARE(*activeFalse, false);
+
+    auto activeTrue = TTYSwitchMonitor::parseSessionActiveReply(QVariant(true));
+    QVERIFY(activeTrue.has_value());
+    QCOMPARE(*activeTrue, true);
+
+    auto wrappedFalse =
+        TTYSwitchMonitor::parseSessionActiveReply(QVariant::fromValue(QDBusVariant(false)));
+    QVERIFY(wrappedFalse.has_value());
+    QCOMPARE(*wrappedFalse, false);
+
+    QVERIFY(! TTYSwitchMonitor::parseSessionActiveReply(QVariant()).has_value());
+    QVERIFY(
+        ! TTYSwitchMonitor::parseSessionActiveReply(QVariant(QStringLiteral("yes"))).has_value());
+}
+
+void TestTTYSwitchMonitor::handleSessionActiveQueried_appliesInitialFalseAndIgnoresStale() {
+    // Fresh monitor: initial query Active=false pauses and emits once.
+    {
+        TTYSwitchMonitor mon;
+        QSignalSpy       spy(&mon, &TTYSwitchMonitor::ttySwitch);
+        mon.handleSessionActiveQueried(false);
+        QCOMPARE(mon.isSleeping(), true);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), true);
+    }
+    // If a live PropertiesChanged signal already arrived before the initial
+    // query reply returns, the stale reply must not clobber the live state.
+    {
+        TTYSwitchMonitor mon;
+        QSignalSpy       spy(&mon, &TTYSwitchMonitor::ttySwitch);
+        mon.handleSessionPropertiesChanged(
+            "org.freedesktop.login1.Session", { { "Active", true } }, {});
+        mon.handleSessionActiveQueried(false);
+        QCOMPARE(mon.isSleeping(), false);
+        QCOMPARE(spy.count(), 0);
+    }
 }
 
 QTEST_MAIN(TestTTYSwitchMonitor)

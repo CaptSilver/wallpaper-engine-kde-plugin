@@ -2,7 +2,9 @@
 #include <QQuickItem>
 #include <QDBusConnection>
 #include <QStringList>
+#include <QVariant>
 #include <QVariantMap>
+#include <optional>
 
 namespace wekde
 {
@@ -33,12 +35,17 @@ public:
 
     bool isSleeping() const { return m_sleeping; }
 
+    // Extracts the boolean from a org.freedesktop.DBus.Properties.Get reply
+    // (either a plain bool QVariant or one wrapped in QDBusVariant).
+    static std::optional<bool> parseSessionActiveReply(const QVariant& value);
+
 signals:
     void ttySwitch(bool sleep);
 
 public slots:
     void handlePrepareForSleep(bool sleep);
     void handleSessionActiveChanged(bool active);
+    void handleSessionActiveQueried(bool active);
     void handleSessionPropertiesChanged(const QString&     interfaceName,
                                         const QVariantMap& changedProperties,
                                         const QStringList& invalidatedProperties);
@@ -48,11 +55,13 @@ private:
     void resolveSessionByPid(QDBusConnection bus);
     void resolveSessionByXdgSessionId(QDBusConnection bus);
     void subscribeToSessionActive(QDBusConnection bus, const QString& sessionPath);
+    void querySessionActive(QDBusConnection bus, const QString& sessionPath);
     void updateSleeping();
 
     bool m_sleeping;
-    bool m_suspending;    // from PrepareForSleep
-    bool m_sessionActive; // from our logind session's Active property
+    bool m_suspending;        // from PrepareForSleep
+    bool m_sessionActive;     // from our logind session's Active property
+    bool m_sessionActiveSeen; // true once a live PropertiesChanged Active arrived
 };
 
 } // namespace wekde

@@ -4,7 +4,9 @@
 
 import QtQuick
 QtObject {
-    // main.qml uses `onTtySwitch: { if (sleep) ... else ... }` — the
-    // signal carries a `sleep` arg.
+    // Mirrors Q_PROPERTY(bool sleeping READ isSleeping NOTIFY ttySwitch).
+    property bool sleeping: false
+    // main.qml connects via onTtySwitch: function(sleep) { ... }.
     signal ttySwitch(bool sleep)
+    onTtySwitch: function(sleep) { sleeping = sleep; }
 }

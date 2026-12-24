@@ -119,4 +119,26 @@ TestCase {
                 "re-asserting the same reqPause value logged a spurious transition");
         rig.destroy();
     }
+
+    function test_ttySleeping_vetoesAutoPausePlayUntilAwake() {
+        const rig = _rig();
+        const bg = rig.background();
+        const tty = rig._find(rig.mainItem, o => typeof o.ttySwitch !== "undefined");
+        verify(tty !== null);
+
+        tty.ttySwitch(true);
+        tryVerify(() => tty.sleeping === true, 2000);
+        compare(bg.ok, false, "background.ok must be false while ttyMonitor.sleeping is true");
+
+        // Another pause source toggling off while sleeping must not un-gate ok.
+        const ctrl = rig.playlistController();
+        ctrl.pause();
+        ctrl.resume();
+        compare(bg.ok, false, "resuming userPause must not override ttyMonitor.sleeping");
+
+        tty.ttySwitch(false);
+        tryVerify(() => tty.sleeping === false, 2000);
+        compare(bg.ok, true, "background.ok must return true once ttyMonitor wakes");
+        rig.destroy();
+    }
 }

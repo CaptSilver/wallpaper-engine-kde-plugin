@@ -4,12 +4,17 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QDebug>
 
 using namespace wekde;
 
 TTYSwitchMonitor::TTYSwitchMonitor(QQuickItem* parent)
-    : QQuickItem(parent), m_sleeping(false), m_suspending(false), m_sessionActive(true) {
+    : QQuickItem(parent),
+      m_sleeping(false),
+      m_suspending(false),
+      m_sessionActive(true),
+      m_sessionActiveSeen(false) {
     // Pause-on-suspend is a polish feature — degrading to "no TTY/suspend
     // pause" is fine in toolbox / sandbox / minimal environments. Don't
     // qFatal; that takes down plasmashell with us.
@@ -23,7 +28,11 @@ TTYSwitchMonitor::TTYSwitchMonitor(QQuickItem* parent)
 }
 
 TTYSwitchMonitor::TTYSwitchMonitor(QDBusConnection bus, QQuickItem* parent)
-    : QQuickItem(parent), m_sleeping(false), m_suspending(false), m_sessionActive(true) {
+    : QQuickItem(parent),
+      m_sleeping(false),
+      m_suspending(false),
+      m_sessionActive(true),
+      m_sessionActiveSeen(false) {
     if (bus.isConnected()) wireUp(bus);
 }
 
@@ -132,7 +141,42 @@ void TTYSwitchMonitor::subscribeToSessionActive(QDBusConnection bus, const QStri
     if (! subscribed) {
         qWarning("wekde::TTYSwitchMonitor: failed to subscribe to session "
                  "PropertiesChanged; pause-on-VT-switch disabled");
+        return;
     }
+    // Subscribe before querying so no Active flip is missed in between.
+    querySessionActive(bus, sessionPath);
+}
+
+void TTYSwitchMonitor::querySessionActive(QDBusConnection bus, const QString& sessionPath) {
+    QDBusMessage getActive = QDBusMessage::createMethodCall(
+        "org.freedesktop.login1", sessionPath, "org.freedesktop.DBus.Properties", "Get");
+    getActive << QStringLiteral("org.freedesktop.login1.Session") << QStringLiteral("Active");
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(getActive), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
+        w->deleteLater();
+        QDBusPendingReply<QDBusVariant> reply = *w;
+        if (! reply.isValid()) {
+            qWarning("wekde::TTYSwitchMonitor: Properties.Get(Active) failed (%s); staying awake",
+                     qUtf8Printable(reply.error().message()));
+            return;
+        }
+        const auto active = parseSessionActiveReply(reply.value().variant());
+        if (! active.has_value()) {
+            qWarning("wekde::TTYSwitchMonitor: Properties.Get(Active) returned non-bool; staying "
+                     "awake");
+            return;
+        }
+        handleSessionActiveQueried(*active);
+    });
+}
+
+std::optional<bool> TTYSwitchMonitor::parseSessionActiveReply(const QVariant& value) {
+    if (! value.isValid()) return std::nullopt;
+    const QVariant inner = (value.typeId() == qMetaTypeId<QDBusVariant>())
+                               ? value.value<QDBusVariant>().variant()
+                               : value;
+    if (inner.typeId() != QMetaType::Bool) return std::nullopt;
+    return inner.toBool();
 }
 
 void TTYSwitchMonitor::handlePrepareForSleep(bool sleep) {
@@ -141,6 +185,14 @@ void TTYSwitchMonitor::handlePrepareForSleep(bool sleep) {
 }
 
 void TTYSwitchMonitor::handleSessionActiveChanged(bool active) {
+    m_sessionActiveSeen = true;
+    m_sessionActive     = active;
+    updateSleeping();
+}
+
+void TTYSwitchMonitor::handleSessionActiveQueried(bool active) {
+    // A live PropertiesChanged already beat the initial query; keep live state.
+    if (m_sessionActiveSeen) return;
     m_sessionActive = active;
     updateSleeping();
 }

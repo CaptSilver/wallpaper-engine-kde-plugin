@@ -277,3 +277,37 @@ test("tests/CMakeLists.txt's FHMPV_FOUND gate is missing the enabled-branch STAT
     const count = (block.match(statusRe) || []).length;
     assert.equal(count, 2, `expected one "libmpv found" + one "libmpv not found" STATUS line, found ${count}`);
 });
+
+function shellFunctionBlock(text, name) {
+    const re = new RegExp(`^${name}\\(\\) \\{\\n([\\s\\S]*?)^\\}`, 'm');
+    const m = re.exec(text);
+    assert.ok(m, `tools/scripts/build-packages.sh no longer defines ${name}()`);
+    return m[1];
+}
+
+test('build-packages.sh installs build deps from the packaging manifests instead of drifting copies', () => {
+    const text = readFileSync(join(repoRoot, 'tools', 'scripts', 'build-packages.sh'), 'utf8');
+    const ubuntu = shellFunctionBlock(text, 'bootstrap_ubuntu');
+    const arch = shellFunctionBlock(text, 'bootstrap_arch');
+    const archBuild = shellFunctionBlock(text, 'build_arch');
+    const fedora = shellFunctionBlock(text, 'bootstrap_fedora');
+
+    assert.match(
+        ubuntu,
+        /apt-get build-dep -y \.\//,
+        'bootstrap_ubuntu must install build deps from debian/control via apt-get build-dep',
+    );
+    const archFromManifest =
+        /source arch\/PKGBUILD/.test(arch) &&
+        /pacman -S[^\n]*\\?"\\?\$\{depends\[@\]\}\\?" \\?"\\?\$\{makedepends\[@\]\}\\?"/.test(arch);
+    const archMakepkgSync = /makepkg[^\n]*\s-[A-Za-z]*s/.test(archBuild);
+    assert.ok(
+        archFromManifest || archMakepkgSync,
+        'bootstrap_arch must install from arch/PKGBUILD (depends/makedepends) or build_arch must pass makepkg -s',
+    );
+    assert.match(
+        fedora,
+        /dnf builddep -y (?:\S+ )*rpm\/wek\.spec/,
+        'bootstrap_fedora must install build deps from rpm/wek.spec via dnf builddep',
+    );
+});

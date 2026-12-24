@@ -82,14 +82,11 @@ ARCH_BOX="arch"
 # niceties (passwd entries, sudoers) at first enter, so no functional gap.
 ARCH_IMAGE="docker.io/library/archlinux:latest"
 
-# ── Dependency manifests ──────────────────────────────────────────────────────
-# Fedora: rpmbuild + spec BuildRequires. Mirrors rpm/wek.spec; rpm-build/
-# rpmdevtools provide rpmbuild itself which fedora-toolbox doesn't ship.
-# qtdeclarative/qtwebsockets are not in the spec; listed explicitly so the
-# box doesn't depend on transitive resolution.
+# ── Tool extras (build deps come from the packaging manifests themselves) ─────
+# Fedora: build deps are installed straight from rpm/wek.spec via `dnf builddep`.
+# These are the container/tooling extras the spec does not ask for.
 DEPS_FEDORA_BASE=(
-    rpm-build rpmdevtools
-    cmake extra-cmake-modules clang
+    rpm-build rpmdevtools 'dnf-command(builddep)'
     # llvm: provides llvm-ar / llvm-ranlib. CMake auto-picks these as the
     # archiver when the C compiler is Clang and they exist, then bakes the
     # absolute path into each target's link.txt. The Fedora `clang` package
@@ -97,24 +94,9 @@ DEPS_FEDORA_BASE=(
     # produce link.txt files referencing /usr/bin/llvm-ar — which then fail
     # with "no such file or directory" on first link of any static library.
     llvm
-    vulkan-headers vulkan-loader-devel vulkan-validation-layers vulkan-tools
-    plasma-workspace-devel libplasma-devel plasma-activities-devel
-    kf6-plasma-devel kf6-kcoreaddons-devel kf6-kpackage-devel kf6-kconfig-devel
-    # KF6 integration: WekNotifier (KNotifications), WekShortcuts (KGlobalAccel
-    # + KXmlGui's KActionCollection), plugin.cpp's KCrash registration, and
-    # i18n() wrapping across QML+C++ (Wave 4 / 5).  Missing any of these
-    # breaks `cmake --build` on a fresh distrobox.
-    kf6-knotifications-devel kf6-kglobalaccel-devel kf6-kxmlgui-devel
-    kf6-kcrash-devel kf6-ki18n-devel
-    lz4-devel
-    qt6-qtbase-private-devel qt6-qtwebchannel-devel
-    qt6-qtdeclarative-devel qt6-qtwebsockets-devel
-    # QtWebEngine: backend/QtWebView.qml uses WebEngineView + WebEngineProfile
-    # + WebEngineUrlRequestInterceptor (sandbox path from SEC-WEB1/2).
-    qt6-qtwebengine-devel
-    freetype-devel
-    # Sanitizer runtimes — libasan.so.8 is only available inside distrobox per
-    # CLAUDE.md; required for ASAN builds of the standalone sceneviewer.
+    vulkan-validation-layers vulkan-tools
+    # Sanitizer runtimes — libasan.so.8 is only available inside distrobox;
+    # required for ASAN builds of the standalone sceneviewer.
     libasan libubsan
 )
 # Lives in rpmfusion-free. mpv-libs-devel pulls full ffmpeg; CI enables
@@ -126,63 +108,26 @@ DEPS_FEDORA_RPMFUSION=(
 )
 RPMFUSION_FREE_PKG="rpmfusion-free-release"
 
-# Arch: makepkg + arch/PKGBUILD makedepends/depends.  Mirrors the GitHub CI
-# Arch job + the PKGBUILD entries.  Arch ships unversioned KF6 framework
-# package names (knotifications, kcrash, …) rather than Fedora-style
-# kf6-knotifications-devel / Ubuntu libkf6notifications-dev.
+# Arch: depends/makedepends are installed straight from arch/PKGBUILD.
+# These are the container/tooling extras the PKGBUILD does not list.
 DEPS_ARCH=(
     base-devel
-    clang
     llvm
-    cmake
-    ninja
-    extra-cmake-modules
-    vulkan-headers
-    vulkan-icd-loader
-    libplasma
-    plasma-activities
-    plasma-workspace
-    kconfig
-    kcoreaddons
-    kpackage
-    knotifications
-    kcrash
-    kglobalaccel
-    ki18n
-    kxmlgui
-    qt6-base
-    qt6-declarative
-    qt6-webchannel
-    qt6-webengine
-    mpv
-    lz4
-    freetype2
-    libpulse
     # git + sudo are usually in the toolbox image; list them explicitly so a
     # minimal arch base also works (distrobox enter + makepkg need them).
     git
     sudo
-    pkgconf
 )
 
-# Ubuntu: dpkg-buildpackage + debian/control Build-Depends.
+# Ubuntu: build deps are installed straight from debian/control via
+# `apt-get build-dep`. These are the container/tooling extras it does not list.
 DEPS_UBUNTU=(
-    build-essential devscripts dpkg-dev debhelper fakeroot
-    clang cmake extra-cmake-modules ninja-build pkg-config
+    devscripts
     # llvm: same reason as the Fedora list — CMake bakes llvm-ar / llvm-ranlib
     # paths into link.txt when present, and on Ubuntu the `clang` package does
     # not pull the unversioned llvm tools, causing static-library link failures.
     llvm
-    libvulkan-dev vulkan-validationlayers vulkan-tools
-    libkf6package-dev libkf6config-dev libplasma-dev libplasmaactivities-dev plasma-workspace-dev
-    # KF6 integrations referenced by src/CMakeLists.txt (KNotification taxonomy,
-    # DrKonqi KCrash, KI18n catalogs, KGlobalAccel shortcuts, KXmlGui for
-    # KActionCollection).
-    libkf6notifications-dev libkf6crash-dev libkf6i18n-dev
-    libkf6globalaccel-dev libkf6xmlgui-dev
-    qt6-base-dev qt6-base-private-dev qt6-declarative-dev
-    qt6-websockets-dev qt6-webchannel-dev qt6-webengine-dev
-    libmpv-dev liblz4-dev libfreetype-dev
+    vulkan-validationlayers vulkan-tools
     # Sanitizer runtimes — clang ships its own ASAN at /usr/lib/clang/<v>/lib,
     # but libasan8/libubsan1 are needed when invoking sanitizer-instrumented
     # binaries that link against the gcc runtime.
@@ -230,12 +175,18 @@ ensure_container() {
 
 # ── Fedora ────────────────────────────────────────────────────────────────────
 fedora_missing() {
-    # Print space-separated list of pkgs from $@ not installed in the box.
-    local list="$*"
+    # Print shell-quoted entries from $@ not installed (by package name or
+    # RPM capability, e.g. 'dnf-command(builddep)') in the box.
+    local quoted=""
+    printf -v quoted '%q ' "$@"
     distrobox enter "$FEDORA_BOX" -- bash -lc "
         missing=()
-        for p in $list; do
-            rpm -q \"\$p\" >/dev/null 2>&1 || missing+=(\"\$p\")
+        for p in $quoted; do
+            if rpm -q \"\$p\" >/dev/null 2>&1 || rpm -q --whatprovides \"\$p\" >/dev/null 2>&1; then
+                continue
+            fi
+            printf -v qp '%q' \"\$p\"
+            missing+=(\"\$qp\")
         done
         echo \"\${missing[*]}\"
     "
@@ -259,20 +210,27 @@ bootstrap_fedora() {
     local missing
     missing="$(fedora_missing "${DEPS_FEDORA_BASE[@]}" "${DEPS_FEDORA_RPMFUSION[@]}")"
     if [[ -z "${missing// /}" ]]; then
-        ok "all fedora deps already present"
+        ok "all fedora extras already present"
     else
-        warn "installing: $missing"
-        # tsflags=noscripts: udisks2 (transitively pulled by plasma-workspace-devel)
-        # has a %post that calls udevadm trigger, which fails inside an
-        # unprivileged distrobox and rolls back the entire transaction.
-        # Runtime scriptlets (tmpfiles, systemd unit symlinks, font caches)
-        # don't matter for a build-only container; we re-run ldconfig
-        # explicitly afterward so library lookups stay correct.
+        warn "installing extras: $missing"
+        # tsflags=noscripts: udisks2 has a %post that calls udevadm trigger,
+        # which fails inside an unprivileged distrobox and rolls back the
+        # transaction. Runtime scriptlets don't matter for a build container;
+        # we re-run ldconfig explicitly afterward.
         distrobox enter "$FEDORA_BOX" -- bash -lc "
             sudo dnf install -y --setopt=tsflags=noscripts $missing && sudo ldconfig
         " || fail "dnf install failed"
-        ok "fedora deps installed"
+        ok "fedora extras installed"
     fi
+
+    # Install build deps straight from rpm/wek.spec so this script never drifts
+    # from the spec.
+    distrobox enter "$FEDORA_BOX" -- bash -lc "
+        set -euo pipefail
+        cd '$REPO_ROOT'
+        sudo dnf builddep -y --setopt=tsflags=noscripts rpm/wek.spec && sudo ldconfig
+    " || fail "dnf builddep failed"
+    ok "fedora spec build deps installed"
 
     # qmltestrunner ships in /usr/lib64/qt6/bin (qt6-qtdeclarative-devel) which is
     # NOT on PATH; CMake's find_program() looks for qmltestrunner-qt6/qmltestrunner6/
@@ -323,17 +281,6 @@ build_fedora() {
 }
 
 # ── Arch ──────────────────────────────────────────────────────────────────────
-arch_missing() {
-    local list="$*"
-    distrobox enter "$ARCH_BOX" -- bash -lc "
-        missing=()
-        for p in $list; do
-            pacman -Q \"\$p\" >/dev/null 2>&1 || missing+=(\"\$p\")
-        done
-        echo \"\${missing[*]}\"
-    "
-}
-
 bootstrap_arch() {
     step "Provision arch distrobox"
     ensure_container "$ARCH_BOX" "$ARCH_IMAGE"
@@ -347,19 +294,13 @@ bootstrap_arch() {
         sudo pacman -Syu --noconfirm
     " || fail "pacman -Syu failed"
 
-    local missing
-    missing="$(arch_missing "${DEPS_ARCH[@]}")"
-    if [[ -z "${missing// /}" ]]; then
-        ok "all arch deps already present"
-    else
-        warn "installing: $missing"
-        # --needed: belt-and-braces; we already filtered via arch_missing,
-        # but this is the canonical idempotent install flag.
-        distrobox enter "$ARCH_BOX" -- bash -lc "
-            sudo pacman -S --noconfirm --needed $missing
-        " || fail "pacman -S failed"
-        ok "arch deps installed"
-    fi
+    distrobox enter "$ARCH_BOX" -- bash -lc "
+        set -euo pipefail
+        cd '$REPO_ROOT'
+        source arch/PKGBUILD
+        sudo pacman -S --noconfirm --needed \"\${depends[@]}\" \"\${makedepends[@]}\" ${DEPS_ARCH[*]}
+    " || fail "pacman -S failed"
+    ok "arch deps installed from arch/PKGBUILD"
 }
 
 build_arch() {
@@ -374,7 +315,8 @@ build_arch() {
     # overwrite existing artifacts in the cwd; --skipchecksums because the
     # PKGBUILD's source=() is empty (live-tree build, nothing to verify).
     # Default dep handling is "check, don't install" — bootstrap_arch already
-    # ran `pacman -S` against DEPS_ARCH, so the check passes without -s.
+    # installed depends and makedepends from arch/PKGBUILD, so the check passes
+    # without -s.
     #
     # WEK_REPO_ROOT is the live working tree.  The PKGBUILD reads it via
     # `: \"\${WEK_REPO_ROOT:=\${startdir}/..}\"` so a standalone makepkg
@@ -417,18 +359,23 @@ bootstrap_ubuntu() {
     step "Provision ubuntu distrobox"
     ensure_container "$UBUNTU_BOX" "$UBUNTU_IMAGE"
 
+    distrobox enter "$UBUNTU_BOX" -- bash -lc "
+        set -euo pipefail
+        cd '$REPO_ROOT'
+        sudo apt-get update && sudo apt-get build-dep -y ./
+    " || fail "apt-get build-dep failed"
+    ok "ubuntu build deps installed from debian/control"
+
     local missing
     missing="$(ubuntu_missing "${DEPS_UBUNTU[@]}")"
     if [[ -z "${missing// /}" ]]; then
-        ok "all ubuntu deps already present"
+        ok "all ubuntu extras already present"
     else
-        warn "installing: $missing"
-        # apt-get update only when we actually need to install something —
-        # avoids redownloading lists on every clean run.
+        warn "installing extras: $missing"
         distrobox enter "$UBUNTU_BOX" -- bash -lc "
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends $missing
+            sudo apt-get install -y --no-install-recommends $missing
         " || fail "apt-get install failed"
-        ok "ubuntu deps installed"
+        ok "ubuntu extras installed"
     fi
 }
 

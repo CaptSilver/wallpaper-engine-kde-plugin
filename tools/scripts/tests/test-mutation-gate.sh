@@ -1227,6 +1227,34 @@ check "a box without that clang counts as under-provisioned" \
       "" "$( grep -qF '[ -x /usr/lib64/llvm$MULL_LLVM_MAJOR/bin/clang++ ]' "$REAL_ROOT/tools/scripts/preflight.sh" \
              && echo 0 || echo 1 )" 0 ""
 
+# Runner discovery must follow MULL_LLVM_MAJOR and prefer any fetched _mull
+# binary (even outside usr/bin) over PATH decoys, never falling back to a
+# hardcoded -21 suffix from an older LLVM.
+root="$(make_root)"
+rm -f "$root/build/impl-mutation/_mull/usr/bin/mull-runner-22"
+nonfixed_rel="build/impl-mutation-sub/_mull/usr/local/bin/mull-runner-$MULL_LLVM_MAJOR"
+write_stub "$root/$nonfixed_rel"
+decoy_dir="$(mktemp -d)"; TMPS+=("$decoy_dir")
+write_stub "$decoy_dir/mull-runner-$MULL_LLVM_MAJOR"
+write_stub "$decoy_dir/mull-runner-21"
+out="$( cd "$root" && PATH="$decoy_dir:$PATH" MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 STUB_REPORT=nomutants \
+        "$GATE" --target tst_filehelper --strict 2>&1 )"; rc=$?
+check "fetched _mull runner at a non-fixed path beats PATH decoys" \
+      "" "$( grep -qF "runner: $nonfixed_rel" <<<"$out" && echo 0 || echo 1 )" 0 "$out"
+
+root="$(make_root)"
+rm -f "$root/build/impl-mutation/_mull/usr/bin/mull-runner-22"
+decoy21_dir="$(mktemp -d)"; TMPS+=("$decoy21_dir")
+write_stub "$decoy21_dir/mull-runner-21"
+# Exclude linuxbrew from PATH so a real host mull-runner-22 cannot mask the test.
+out="$( cd "$root" && PATH="$decoy21_dir:/usr/bin:/bin" MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 STUB_REPORT=nomutants \
+        "$GATE" --target tst_filehelper --strict 2>&1 )"; rc=$?
+check "PATH-only mull-runner-21 is never picked (exits 77)" \
+      "" "$rc" 77 "$out"
+
+check "mutation.sh header comment no longer claims host-PATH is preferred over _mull" \
+      "" "$( grep -qE 'host-PATH .* preferred' "$GATE" && echo 1 || echo 0 )" 0 ""
+
 echo
 if [[ "$FAIL" -gt 0 ]]; then
     printf '%s%d passed, %d failed%s\n' "$RED" "$PASS" "$FAIL" "$RESET"

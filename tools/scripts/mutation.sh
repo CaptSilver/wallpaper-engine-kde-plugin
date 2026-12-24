@@ -65,8 +65,9 @@
 #   otherwise generate constant false positives (the pre-MOC-ignore baseline
 #   was 18 entries, all Qt MOC).
 #
-# Runner: discovered dynamically — host-PATH mull-runner-NN preferred, then the
-# binary fetched into build/impl-mutation*/_mull/usr/bin/.
+# Runner: discovered dynamically using MULL_LLVM_MAJOR — the fetched binary
+# under build/impl-mutation*/_mull/ is preferred (fixed usr/bin path, then
+# find under */_mull/*), and host PATH is the last resort.
 #
 # Wired into the default preflight gate via `tools/scripts/mutation.sh --diff-only --strict`
 # (minutes, scaling with how many mutable lines the branch touched; 0 min when no
@@ -652,24 +653,22 @@ fi
 # fetched the runner — check both.
 RUNNER=""
 for candidate in \
-    "$BUILD/_mull/usr/bin/mull-runner-21" \
-    "$BUILD/_mull/usr/bin/mull-runner-22" \
-    "$BUILD/_mull/usr/bin/mull-runner" \
-    "$BUILD_SUB/_mull/usr/bin/mull-runner-21" \
-    "$BUILD_SUB/_mull/usr/bin/mull-runner-22" \
-    "$BUILD_SUB/_mull/usr/bin/mull-runner" \
+    "$BUILD/_mull/usr/bin/mull-runner-$MULL_LLVM_MAJOR" \
+    "$BUILD_SUB/_mull/usr/bin/mull-runner-$MULL_LLVM_MAJOR" \
 ; do
     if [[ -x "$candidate" ]]; then RUNNER="$candidate"; break; fi
 done
 if [[ -z "$RUNNER" ]]; then
-    # Fall back to PATH / wildcard scan of _deps and _mull (both build trees).
-    if RUNNER=$(command -v mull-runner-21 || command -v mull-runner-22 \
-                || command -v mull-runner 2>/dev/null) \
+    RUNNER=$(find "$BUILD" "$BUILD_SUB" -path '*/_mull/*' \
+              -name "mull-runner-$MULL_LLVM_MAJOR" -executable 2>/dev/null \
+              | head -1 || true)
+fi
+if [[ -z "$RUNNER" ]]; then
+    if RUNNER=$(command -v "mull-runner-$MULL_LLVM_MAJOR" 2>/dev/null) \
        && [[ -x "$RUNNER" ]]; then
         :
     else
-        RUNNER=$(find "$BUILD" "$BUILD_SUB" -path '*/_mull/*' -name 'mull-runner*' -executable 2>/dev/null \
-                  | head -1 || true)
+        RUNNER=""
     fi
 fi
 if [[ -z "$RUNNER" || ! -x "$RUNNER" ]] && [[ "$AGGREGATE_ONLY" != "1" ]]; then

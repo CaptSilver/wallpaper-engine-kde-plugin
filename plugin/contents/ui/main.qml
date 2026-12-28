@@ -464,10 +464,9 @@ Rectangle {
             wallpaper.configuration.WallpaperSource = Common.packWallpaperSource(model);
         }
     }
-    // Notification + diagnostics helpers. Per-monitor dedup is handled at
-    // the QML caller side via `Window.screen?.primary !== false`; without
-    // the guard a multi-monitor user would see 1+N popups for the same
-    // failure (the wallpaper plasmoid is per-screen).
+    // Notification + diagnostics helpers. Per-monitor dedup lives inside
+    // WekNotifier (process-wide latch keyed on event + target id) so every
+    // screen can report its own failures without duplicating shared events.
     WekNotifier   { id: notifier }
     WekDiagnostics { id: diagnostics }
 
@@ -703,14 +702,10 @@ Rectangle {
             }
         }
         function loadInfoShow(info) {
-            // Per-monitor dedup — only the primary screen fires notifications.
-            // On multi-monitor the wallpaper plasmoid is per-screen; without
-            // dedup the user sees 1+N popups for the same failure. `!== false`
-            // (not `=== true`) lets undefined fall through as truthy → fire-
-            // by-default on Plasma versions that don't expose primary.
-            if (Window.screen?.primary !== false) {
-                notifier.wallpaperLoadFailed(background.workshopid || "", info);
-            }
+            // WekNotifier deduplicates matching (event, workshopId) calls
+            // across per-screen instances while keeping distinct per-screen
+            // wallpaper failures separate.
+            notifier.wallpaperLoadFailed(background.workshopid || "", info);
             this.load("backend/InfoShow.qml", {
                 wid: background.workshopid,
                 type: background.wallpaperType,

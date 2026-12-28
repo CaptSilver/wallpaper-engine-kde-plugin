@@ -81,7 +81,26 @@ TestCase {
     QtObject {
         id: fakeNotifierSpy
         property int wallpaperStillPausedCalls: 0
+        property int assetsMissingCalls: 0
+        property var lastAssetsMissingArgs: []
+        property int playlistAdvancedCalls: 0
+        property var lastPlaylistAdvancedArgs: []
+        function reset() {
+            wallpaperStillPausedCalls = 0;
+            assetsMissingCalls = 0;
+            lastAssetsMissingArgs = [];
+            playlistAdvancedCalls = 0;
+            lastPlaylistAdvancedArgs = [];
+        }
         function wallpaperStillPaused() { wallpaperStillPausedCalls += 1; }
+        function assetsMissing(workshopId, path) {
+            assetsMissingCalls += 1;
+            lastAssetsMissingArgs = [workshopId, path];
+        }
+        function playlistAdvanced(workshopId, title, itemIndex, totalItems, playlistName) {
+            playlistAdvancedCalls += 1;
+            lastPlaylistAdvancedArgs = [workshopId, title, itemIndex, totalItems, playlistName];
+        }
     }
 
     // Empty wp/video models for the cold-start race test. Declared at
@@ -234,6 +253,40 @@ TestCase {
         ctrl._applyWorkshopId("not-here");
         // Setter was not called for missing items; lastSet stays empty.
         compare(tc.lastSet.fn, undefined);
+    }
+
+    function test_applyWorkshopIdMissingNotifiesAssetsMissing() {
+        const savedNotifier = ctrl.notifier;
+        fakeNotifierSpy.reset();
+        ctrl.notifier = fakeNotifierSpy;
+        try {
+            ctrl._applyWorkshopId("missing-id");
+            compare(fakeNotifierSpy.assetsMissingCalls, 1);
+            compare(fakeNotifierSpy.lastAssetsMissingArgs[0], "missing-id");
+        } finally {
+            ctrl.notifier = savedNotifier;
+        }
+    }
+
+    function test_applyWorkshopIdNotifiesAdvanceOnlyWhenEnabled() {
+        const savedNotifier = ctrl.notifier;
+        const savedNotifyOnAdvance = ctrl.notifyOnAdvance;
+        fakeNotifierSpy.reset();
+        ctrl.notifier = fakeNotifierSpy;
+        try {
+            ctrl.notifyOnAdvance = false;
+            ctrl._applyWorkshopId("wid-A");
+            compare(fakeNotifierSpy.playlistAdvancedCalls, 0);
+
+            ctrl.notifyOnAdvance = true;
+            ctrl._applyWorkshopId("wid-B");
+            compare(fakeNotifierSpy.playlistAdvancedCalls, 1);
+            compare(fakeNotifierSpy.lastPlaylistAdvancedArgs[0], "wid-B");
+            compare(fakeNotifierSpy.lastPlaylistAdvancedArgs[1], "B");
+        } finally {
+            ctrl.notifyOnAdvance = savedNotifyOnAdvance;
+            ctrl.notifier = savedNotifier;
+        }
     }
 
     // Regression for W2: a "video:hash"-prefixed Videos-tab item must resolve

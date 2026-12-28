@@ -9,7 +9,6 @@
 // Subsequent runs are no-ops (PlaylistManager's playlists.json existence
 // gate is the one-shot trigger).
 import QtQuick
-import QtQuick.Window
 import com.github.captsilver.wallpaperEngineKde
 
 Item {
@@ -257,8 +256,8 @@ Item {
             console.warn("[playlist] item", workshopId, "not resolvable; skipping");
             // Surface as a tray notification — actionable for the user
             // (re-subscribe in Steam Workshop or remove from playlist).
-            // Per-monitor dedup at the caller: only primary screen fires.
-            if (root.notifier && Window.screen?.primary !== false) {
+            // Per-monitor dedup lives inside WekNotifier.
+            if (root.notifier) {
                 root.notifier.assetsMissing(workshopId, "scene.pkg / project.json");
             }
             mgr.skipCurrent();
@@ -276,8 +275,7 @@ Item {
 
         // Optional advance notification. Off by default — a 30-item playlist
         // on a 5-min cycle would be ~288 popups/day.
-        if (root.notifyOnAdvance && root.notifier
-            && Window.screen?.primary !== false) {
+        if (root.notifyOnAdvance && root.notifier) {
             const playlistName = mgr.activePlaylistId === Common.filteredLibraryId
                 ? "Filtered Library" : (mgr.activePlaylistId || "");
             const title = item.title || workshopId;
@@ -418,7 +416,7 @@ Item {
         // are plain writes from then on.
         if (root.userPausedRead) {
             root.userPaused = true;
-            if (root.notifier && Window.screen?.primary !== false)
+            if (root.notifier)
                 root.notifier.wallpaperStillPaused();
         }
     }

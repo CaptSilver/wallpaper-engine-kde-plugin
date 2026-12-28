@@ -152,11 +152,15 @@ make_root() {
              "$root/src/backend_scene"
     write_stub "$root/build/impl-mutation/_mull/usr/bin/mull-runner-22"
     # Stand-in test binaries: the gate only checks they are executable.
-    printf '#!/bin/sh\nexit 0\n' > "$root/build/impl-mutation/tst_filehelper"
+    # Include every target src/FileHelper.cpp maps to in tests/CMakeLists.txt so
+    # --diff-only cases editing FileHelper.cpp do not have missing sibling bins.
+    for _t in tst_filehelper tst_playlist_manager tst_thumbnail_grabber; do
+        printf '#!/bin/sh\nexit 0\n' > "$root/build/impl-mutation/$_t"
+        chmod +x "$root/build/impl-mutation/$_t"
+    done
     printf '#!/bin/sh\nexit 0\n' > "$root/build/impl-mutation-sub/src/Test/backend_scene_tests"
     printf '#!/bin/sh\nexit 0\n' > "$root/build/impl-mutation-sub/src/Test/scenescript_tests"
-    chmod +x "$root/build/impl-mutation/tst_filehelper" \
-             "$root/build/impl-mutation-sub/src/Test/backend_scene_tests" \
+    chmod +x "$root/build/impl-mutation-sub/src/Test/backend_scene_tests" \
              "$root/build/impl-mutation-sub/src/Test/scenescript_tests"
     # Both configs, because every target now resolves one and the gate refuses
     # to mutate a target it cannot configure.
@@ -1254,6 +1258,149 @@ check "PATH-only mull-runner-21 is never picked (exits 77)" \
 
 check "mutation.sh header comment no longer claims host-PATH is preferred over _mull" \
       "" "$( grep -qE 'host-PATH .* preferred' "$GATE" && echo 1 || echo 0 )" 0 ""
+
+# Partial measurement failure: ANY_REPORT used to be a single run-wide flag, so
+# if one selected target (or its added-files pass, or a missing binary) failed
+# to report while a sibling reported clean, mutation.sh exited 0 and preflight
+# wrote a pass marker over unmeasured code.
+root="$(make_qml_helper_root)"
+clean_bs="$(report_json_status "$root" "src/backend_scene/src/X.cpp:1:cxx_eq_to_ne:Killed")"
+out="$( cd "$root" && MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 \
+        STUB_REPORT_backend_scene_tests="$clean_bs" \
+        STUB_REPORT_scenescript_tests=none \
+        "$GATE" --diff-only --strict 2>&1 )"; rc=$?
+check "one missing target report beside a clean sibling exits 78, not 0" \
+      "" "$rc" 78 "$out" "scenescript_tests"
+check "partial missing-report warning includes the MULL_TIMEOUT_MS hint" \
+      "" "$( grep -q 'MULL_TIMEOUT_MS' <<<"$out" && ! grep -q 'no new surviving mutants vs baseline' <<<"$out" && echo 0 || echo 1 )" 0 "$out"
+
+# Same defect on the added-files second pass: primary pass reports clean, but
+# the _added pass dies before reporting.
+root="$(make_root)"
+gitc_added_miss() { git -C "$root" -c user.email=t@t -c user.name=t "$@"; }
+mkdir -p "$root/src"
+printf 'int f(){return 0;}\n' > "$root/src/FileHelper.cpp"
+gitc_added_miss add src/FileHelper.cpp; gitc_added_miss commit -q -m base
+gitc_added_miss update-ref refs/remotes/origin/main HEAD
+printf 'int f(){return 1;}\n' > "$root/src/FileHelper.cpp"
+printf 'bool eq(int a,int b){return a==b;}\n' > "$root/src/NewHelper.cpp"
+gitc_added_miss add src/FileHelper.cpp src/NewHelper.cpp
+gitc_added_miss commit -q -m edits-and-adds
+out="$( cd "$root" && MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 \
+        STUB_REPORT=nomutants \
+        STUB_REPORT_tst_filehelper_added=none \
+        "$GATE" --diff-only --strict 2>&1 )"; rc=$?
+check "a missing added-files pass report beside a clean primary pass exits 78" \
+      "" "$rc" 78 "$out" "tst_filehelper (added files)"
+
+# When a sibling target reports a genuine new survivor while another target
+# failed to report, the survivor verdict (rc=1) must still surface rather than
+# being hidden behind rc=78.
+root="$(make_qml_helper_root)"
+surv_bs="$(report_json "$root" "src/backend_scene/src/X.cpp:1:cxx_eq_to_ne")"
+out="$( cd "$root" && MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 \
+        STUB_REPORT_backend_scene_tests="$surv_bs" \
+        STUB_REPORT_scenescript_tests=none \
+        "$GATE" --diff-only --strict 2>&1 )"; rc=$?
+check "new survivors from a reporting target still exit 1 when a sibling misses its report" \
+      "" "$rc" 1 "$out" "new surviving mutant"
+check "survivor failure on a partial run still warns about the unmeasured sibling" \
+      "" "$( grep -q 'scenescript_tests' <<<"$out" && echo 0 || echo 1 )" 0 "$out"
+
+# A selected target whose binary is absent must also fail measurement (exit 78)
+# rather than letting a clean sibling turn the run green.
+root="$(make_qml_helper_root)"
+rm -f "$root/build/impl-mutation-sub/src/Test/scenescript_tests"
+out="$( cd "$root" && MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 \
+        STUB_REPORT_backend_scene_tests=nomutants \
+        "$GATE" --diff-only --strict 2>&1 )"; rc=$?
+check "a missing binary for one selected target exits 78 beside a clean sibling" \
+      "" "$rc" 78 "$out" "scenescript_tests"
+
+# --refresh-baseline must refuse to overwrite the baseline from an incomplete run.
+root="$(make_qml_helper_root)"
+cat > "$root/tests/.mull-baseline.json" <<'EOF'
+{"survivors":[{"file":"src/FileHelper.cpp","line":10,"mutator":"cxx_gt_to_ge"}]}
+EOF
+surv_bs="$(report_json "$root" "src/backend_scene/src/X.cpp:1:cxx_eq_to_ne")"
+out="$( cd "$root" && MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 \
+        STUB_REPORT_backend_scene_tests="$surv_bs" \
+        STUB_REPORT_scenescript_tests=none \
+        "$GATE" --diff-only --refresh-baseline 2>&1 )"; rc=$?
+after="$(cat "$root/tests/.mull-baseline.json")"
+check "--refresh-baseline exits 78 and leaves the baseline untouched when a target misses its report" \
+      "" "$rc" 78 "$out" "scenescript_tests"
+check "baseline file was not modified by an incomplete refresh" \
+      "" "$( grep -q 'FileHelper.cpp' <<<"$after" && ! grep -q 'src/backend_scene/src/X.cpp' <<<"$after" && echo 0 || echo 1 )" 0 "$after"
+
+# IDE fallback path: a sibling that hits a fatal Mull error (or empty log) beside
+# a clean IDE sibling must also exit 78 rather than 0.
+root="$(make_qml_helper_root)"
+cat > "$root/build/impl-mutation/_mull/usr/bin/mull-runner-22" <<'IDESTUB'
+#!/usr/bin/env bash
+for a in "$@"; do
+    if [[ "$a" == "--help" ]]; then
+        echo "  - IDE:  IDE reporter"
+        exit 0
+    fi
+done
+bin="${@: -1}"
+tgt="$(basename "$bin")"
+if [[ "$tgt" == "scenescript_tests" ]]; then
+    echo "[error] Original test failed (treated as fatal errors)" >&2
+    exit 1
+fi
+echo "[info] All mutations have been killed"
+exit 0
+IDESTUB
+chmod +x "$root/build/impl-mutation/_mull/usr/bin/mull-runner-22"
+out="$( cd "$root" && MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 \
+        "$GATE" --diff-only --strict 2>&1 )"; rc=$?
+check "IDE fallback exits 78 when one target fails fatally beside a clean sibling" \
+      "" "$rc" 78 "$out" "scenescript_tests"
+
+# Stale report reuse on --no-wipe: run_mull_pass used `find *.json | head -1`
+# in a dir that also holds report.json, survivors.json and killed.json. A failed
+# rerun into the same dir must not reuse an earlier report or leave stale
+# survivors.json behind.
+root="$(make_root)"
+body1="$(report_json "$root" "src/FileHelper.cpp:10:cxx_gt_to_ge")"
+out1="$(run_gate "$root" "$body1" --target tst_filehelper --no-wipe --strict)"; rc1=$?
+out2="$(run_gate "$root" none --target tst_filehelper --no-wipe --strict)"; rc2=$?
+surv2="$root/build/impl-mutation/mull-out/tst_filehelper/survivors.json"
+check "--no-wipe rerun whose Mull run writes no report exits 78 instead of reusing the stale report" \
+      "" "$rc2" 78 "$out2" "no Elements report"
+check "--no-wipe failed rerun removes stale survivors.json instead of leaving the previous run's file" \
+      "" "$( [[ ! -e "$surv2" ]] && echo 0 || echo 1 )" 0 "rc1=$rc1 rc2=$rc2 surv2_exists=$([[ -e "$surv2" ]] && echo yes || echo no)"
+
+# Unrelated JSON in the target dir must not shadow report.json via `find | head -1`.
+# When Mull writes no report.json, an unrelated *.json file in the same dir must
+# not be picked up as the Elements report.
+root="$(make_root)"
+mkdir -p "$root/build/impl-mutation/mull-out/tst_filehelper"
+printf '{"files":{"%s/src/Stale.cpp":{"mutants":[{"id":"s:1","mutatorName":"cxx_eq_to_ne","location":{"start":{"line":1}},"status":"Survived"}]}}}\n' "$root" \
+    > "$root/build/impl-mutation/mull-out/tst_filehelper/000-stale.json"
+out="$(run_gate "$root" none --target tst_filehelper --no-wipe --strict)"; rc=$?
+check "run_mull_pass ignores unrelated *.json files instead of picking them via find | head -1" \
+      "" "$rc" 78 "$out" "no Elements report"
+
+# mutation-sweep.sh --restart must clear the entire $OUT_DIR (including orphan
+# chunk dirs and old parent target dirs), not just $OUT_DIR/sweep.
+root="$(make_root)"
+mkdir -p "$root/build/impl-mutation/mull-out/sweep" \
+         "$root/build/impl-mutation/mull-out/backend_scene_tests-chunk99" \
+         "$root/build/impl-mutation/mull-out/tst_filehelper"
+printf 'parent\n' > "$root/build/impl-mutation/mull-out/sweep/done.txt"
+printf '[{"file":"src/Old.cpp","line":1,"mutator":"cxx_eq_to_ne"}]\n' \
+    > "$root/build/impl-mutation/mull-out/backend_scene_tests-chunk99/survivors.json"
+printf '[]\n' > "$root/build/impl-mutation/mull-out/tst_filehelper/survivors.json"
+out="$( cd "$root" && WEK_SWEEP_SCOPED=1 "$REAL_ROOT/tools/scripts/mutation-sweep.sh" --restart 2>&1 )"; rc=$?
+check "mutation-sweep.sh --restart exits 0" "" "$rc" 0 "$out"
+check "mutation-sweep.sh --restart removes orphan chunk dirs and prior target reports under mull-out" \
+      "" "$( [[ ! -d "$root/build/impl-mutation/mull-out/backend_scene_tests-chunk99" \
+             && ! -d "$root/build/impl-mutation/mull-out/tst_filehelper" \
+             && ! -d "$root/build/impl-mutation/mull-out/sweep" ]] && echo 0 || echo 1 )" 0 \
+      "$(ls -la "$root/build/impl-mutation/mull-out" 2>&1 || true)"
 
 echo
 if [[ "$FAIL" -gt 0 ]]; then

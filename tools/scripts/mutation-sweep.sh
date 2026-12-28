@@ -109,7 +109,11 @@ warn() { printf '%s  warn%s %s\n' "$YELLOW" "$RESET" "$*" >&2; }
 fail() { printf '\n%sFAIL:%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 
 if [[ "$ACTION" == "restart" ]]; then
-    rm -rf "$SWEEP"
+    # Clear all of $OUT_DIR (which also contains $SWEEP), not only $SWEEP:
+    # aggregation globs every $OUT_DIR/*/survivors.json, so leftover chunk
+    # dirs or parent reports from a prior sweep would otherwise merge into
+    # the restarted run's baseline.
+    rm -rf "$OUT_DIR"
     ok "sweep state discarded — the next run starts from scratch"
     exit 0
 fi

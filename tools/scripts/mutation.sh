@@ -79,8 +79,9 @@
 #
 # Exit codes: 0=clean / 1=new survivors (a --migrate-baseline orphan, or a
 #             first-party TU built without Mull's instrumentation) / 2=arg error /
-#             77=runner or build unavailable / 78=no target produced a report, or
-#             the submodule build's Mull frontend never read its mull.yml /
+#             77=runner or build unavailable / 78=one or more selected targets
+#             produced no report, or the submodule build's Mull frontend never
+#             read its mull.yml /
 #             79=--diff-only skipped: more than MULL_DIFF_MAX_LINES (default 400) changed
 #             lines, nothing was measured (0 disables the cap).
 set -euo pipefail
@@ -702,10 +703,17 @@ fi
 
 ANY_BIN=0
 # Distinct from ANY_BIN: a binary can exist, run, and still yield no report
-# (Mull treats a timed-out warmup as fatal).  Without this the aggregate globs
-# nothing, jq errors, and the run reports a survivor diff computed from no data
-# -- which reads as a regression instead of a broken measurement.
+# (Mull treats a timed-out warmup as fatal).  ANY_REPORT catches the case where
+# nothing reported at all; MISSING_REPORTS catches partial runs where one
+# target (or its added-files pass, or a missing binary) failed to report while
+# a sibling did — without it, a clean sibling turns an unmeasured target green.
 ANY_REPORT=0
+MISSING_REPORTS=()
+
+warn_missing_reports() {
+    warn "incomplete mutation run — no report from: ${MISSING_REPORTS[*]}"
+    warn "usual cause: the instrumented warmup run exceeded ${MULL_TIMEOUT_MS}ms (raise MULL_TIMEOUT_MS)"
+}
 # MOC ignore regex (jq test()) — Qt's autogen tree is constant churn and not
 # first-party code; mutants in moc_*.cpp / *.moc / *_autogen/ paths are noise.
 MOC_IGNORE='_autogen/|/moc_|\.moc$'
@@ -1198,8 +1206,13 @@ run_mull_pass() {
     # come out as src/backend_scene/src/... after this substitution.
     local repo_leaf rpt out
     repo_leaf="$(basename "$(pwd)")"
+    # Clear stale report artifacts before invoking Mull: under --no-wipe a
+    # failed rerun would otherwise leave the previous run's files in place and
+    # either re-read an old report or look measured to callers checking -s.
+    rm -f "$target_dir/report.json" "$target_dir/survivors.json" \
+          "$target_dir/killed.json" "$target_dir/ide.log"
     if [[ "$USE_ELEMENTS" == "1" ]]; then
-        # Elements writes <epoch>.json into --report-dir.
+        # Elements writes <report-name>.json (report.json) into --report-dir.
         # --no-output skips capturing test stdout/stderr from each mutant — Mull
         # otherwise attaches GDB to every "failing" mutant for post-mortem (which
         # for our purposes is most of them, since killed mutants ARE the success
@@ -1214,8 +1227,10 @@ run_mull_pass() {
                        "$bin" ) 2>&1 | tee "$target_dir/runner.log" | tail -8; then
             warn "Mull exit nonzero for $t$label (survivors expected; output captured)"
         fi
-        rpt=$(find "$target_dir" -maxdepth 1 -name '*.json' -type f 2>/dev/null | head -1 || true)
-        if [[ -z "$rpt" || ! -s "$rpt" ]]; then
+        # Match --report-name report explicitly rather than globbing *.json,
+        # which can pick survivors.json, killed.json, or another leftover file.
+        rpt="$target_dir/report.json"
+        if [[ ! -s "$rpt" ]]; then
             # Mull writes no report when the diff holds no mutable lines, which a
             # build-system or comment-only change produces routinely.  That is a
             # clean measurement of nothing, not a failure to measure -- and only
@@ -1233,6 +1248,7 @@ run_mull_pass() {
                 return 0
             fi
             warn "no Elements report for $t$label — skipping in aggregate"
+            MISSING_REPORTS+=("$t$label")
             return 0
         fi
         ANY_REPORT=1
@@ -1285,6 +1301,7 @@ run_mull_pass() {
         # "no new survivors".
         if [[ ! -s "$out" ]] || grep -q 'treated as fatal errors' "$out"; then
             warn "Mull failed before reporting for $t$label — skipping in aggregate"
+            MISSING_REPORTS+=("$t$label")
             return 0
         fi
         ANY_REPORT=1
@@ -1304,6 +1321,7 @@ for t in "${TARGETS[@]}"; do
     bin="$(bin_path "$t")"
     if [[ ! -x "$bin" ]]; then
         warn "missing $bin — skipping"
+        MISSING_REPORTS+=("$t (missing binary)")
         continue
     fi
     ANY_BIN=1
@@ -1421,13 +1439,17 @@ fi
 # called "resolved" rather than merely unmeasured this run.
 SCOPE_FILES_JSON="$OUT_DIR/scope-files.json"
 if compgen -G "$OUT_DIR/*/survivors.json" >/dev/null; then
-    jq -s '[ .[][] | .file ] | unique' "$OUT_DIR"/*/survivors.json "$OUT_DIR"/*/killed.json \
+    jq -s '[ .[][] | .file ] | unique' "$OUT_DIR"/*/survivors.json "$KILLED_JSON" \
         > "$SCOPE_FILES_JSON"
 else
     echo '[]' > "$SCOPE_FILES_JSON"
 fi
 
 if [[ ! -s "$BASELINE" && "$REFRESH" != "1" ]]; then
+    if (( ${#MISSING_REPORTS[@]} > 0 )); then
+        warn_missing_reports
+        exit 78
+    fi
     warn "no baseline yet — run tools/scripts/mutation.sh --refresh-baseline to seed"
     exit 0
 fi
@@ -1488,6 +1510,11 @@ if [[ "$KILLED_N" -gt 0 ]]; then
 fi
 
 if [[ "$REFRESH" == "1" ]]; then
+    if (( ${#MISSING_REPORTS[@]} > 0 )); then
+        warn_missing_reports
+        warn "refusing --refresh-baseline from an incomplete run — leaving $BASELINE untouched"
+        exit 78
+    fi
     # Scope-safe merge: a baseline entry for a file this run did not mutate is
     # left exactly as it was.  A full sweep (no --target/--diff-only) mutates
     # every file the baseline could possibly cite, so $out_of_scope comes back
@@ -1518,9 +1545,20 @@ if [[ "$N" -gt 0 ]]; then
     warn "$N new surviving mutant(s):"
     jq -r '.new[] | "  \(.file):\(.line) [\(.mutator)]"' <<<"$CMP" | head -25 || true
     if [[ "$STRICT" == "1" ]]; then
+        if (( ${#MISSING_REPORTS[@]} > 0 )); then
+            warn_missing_reports
+        fi
         fail "$N new surviving mutant(s) — review and either fix code or run --refresh-baseline"
     fi
     warn "informational (--no-strict) — gate disabled for this run"
+    if (( ${#MISSING_REPORTS[@]} > 0 )); then
+        warn_missing_reports
+        exit 78
+    fi
     exit 0
+fi
+if (( ${#MISSING_REPORTS[@]} > 0 )); then
+    warn_missing_reports
+    exit 78
 fi
 ok "no new surviving mutants vs baseline"

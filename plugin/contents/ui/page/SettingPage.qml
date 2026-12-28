@@ -8,6 +8,7 @@ import "../js/utils.mjs" as Utils
 
 import org.kde.plasma.components 3.0 as PlasmaComponents
 import org.kde.kirigami 2.6 as Kirigami
+import com.github.captsilver.wallpaperEngineKde 1.2 as WEKde
 
 Flickable {
     id: settingTab
@@ -44,6 +45,14 @@ Flickable {
     onCfg_ScreenSaverPolicyChanged: cbScreenSaverPolicy.syncFromConfig()
     property alias cfg_HdrOutput: ckbox_hdrOutput.checked
     property alias cfg_SystemAudioCapture: ckbox_systemAudioCapture.checked
+    // Optional MPRIS player filter (e.g. "spotify", "vlc"); empty = automatic.
+    property string cfg_MprisPlayer: ""
+    onCfg_MprisPlayerChanged: {
+        if (tfMprisPlayer && tfMprisPlayer.text !== cfg_MprisPlayer)
+            tfMprisPlayer.text = cfg_MprisPlayer;
+        if (cbMprisDetected)
+            cbMprisDetected.syncFromConfig();
+    }
     // Color drawn behind the wallpaper. Visible as letterbox/pillarbox
     // bars when display mode is "Keep Aspect Ratio" and the wallpaper
     // aspect doesn't match the screen aspect. Stored as a Qt color
@@ -636,6 +645,88 @@ Flickable {
                 }
             }
             OptionItem {
+                text: i18nc("@label settings option MPRIS media player filter", "Media player (MPRIS)")
+                text_color: Kirigami.Theme.textColor
+                icon: '../../images/volume-up.svg'
+                actor: RowLayout {
+                    spacing: 8
+                    TextField {
+                        id: tfMprisPlayer
+                        objectName: "mprisPlayerInput"
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                        placeholderText: i18nc("@info:placeholder MPRIS player filter", "Automatic (any player)")
+                        Component.onCompleted: text = cfg_MprisPlayer
+                        onTextEdited: cfg_MprisPlayer = text.trim()
+                    }
+                    Button {
+                        id: btnMprisClear
+                        objectName: "mprisPlayerClear"
+                        text: i18nc("@action:button reset MPRIS player filter to automatic", "Auto")
+                        enabled: cfg_MprisPlayer.length > 0
+                        onClicked: cfg_MprisPlayer = ""
+                    }
+                }
+                contentBottom: ColumnLayout {
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ComboBox {
+                            id: cbMprisDetected
+                            objectName: "mprisPlayerCombo"
+                            Layout.fillWidth: true
+                            textRole: "text"
+                            model: {
+                                const items = [{
+                                    text: i18nc("@item:inlistbox MPRIS player filter", "Automatic (any player)"),
+                                    value: ""
+                                }];
+                                const seen = new Set([""]);
+                                const detected = mprisProbe.availablePlayers || [];
+                                for (let i = 0; i < detected.length; i++) {
+                                    const name = String(detected[i]);
+                                    if (!name || seen.has(name.toLowerCase())) continue;
+                                    seen.add(name.toLowerCase());
+                                    items.push({ text: name, value: name });
+                                }
+                                const cur = (cfg_MprisPlayer || "").trim();
+                                if (cur.length > 0 && !seen.has(cur.toLowerCase())) {
+                                    items.push({ text: cur, value: cur });
+                                }
+                                return items;
+                            }
+                            function syncFromConfig() {
+                                if (!model || !model.length) return;
+                                const cur = (cfg_MprisPlayer || "").trim().toLowerCase();
+                                for (let i = 0; i < model.length; i++) {
+                                    if (String(model[i].value).toLowerCase() === cur) {
+                                        currentIndex = i;
+                                        return;
+                                    }
+                                }
+                                currentIndex = 0;
+                            }
+                            onModelChanged: syncFromConfig()
+                            onActivated: cfg_MprisPlayer = Common.cbCurrentValue(this)
+                            Component.onCompleted: syncFromConfig()
+                        }
+                        Button {
+                            id: btnMprisRefresh
+                            objectName: "mprisPlayerRefresh"
+                            text: i18nc("@action:button refresh running MPRIS players", "Refresh")
+                            onClicked: mprisProbe.refreshAvailablePlayers()
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        color: Kirigami.Theme.disabledTextColor
+                        text: i18nc("@info MPRIS player filter help text",
+                            "Only read media metadata and controls from this MPRIS player (for example, spotify or vlc). Leave empty to follow the active player automatically.")
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+            OptionItem {
                 id: cacheQuotaItem
                 text: i18nc("@label settings option cache disk quota", "Cache disk quota")
                 text_color: Kirigami.Theme.textColor
@@ -755,6 +846,11 @@ Flickable {
     // plain QObject child list that nothing can walk back out of. `resources`
     // keeps it a first-class child of this page.
     resources: [
+        WEKde.MprisMonitor {
+            id: mprisProbe
+            objectName: "mprisPlayerProbe"
+            Component.onCompleted: refreshAvailablePlayers()
+        },
         Dialog {
             id: clearShaderCacheConfirm
             objectName: "clearShaderCacheConfirm"

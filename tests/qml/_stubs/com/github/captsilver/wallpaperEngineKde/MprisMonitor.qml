@@ -18,10 +18,15 @@ QtObject {
     // a second, parameterless mediaAvailableChanged for it.
     signal mediaAvailableChanged(bool available)
 
+    property string preferredPlayer: ""
+    property var availablePlayers: []
+
     // ── test recorders (test-only stub) ──────────────────────────────────
     property int  invokeShortcutCount: 0
     property var  lastShortcut:        undefined
     property int  engageCount:         0
-    function invokeShortcut(name) { invokeShortcutCount += 1; lastShortcut = name }
-    function engage()             { engageCount += 1 }
+    property int  refreshAvailablePlayersCount: 0
+    function invokeShortcut(name)      { invokeShortcutCount += 1; lastShortcut = name }
+    function engage()                  { engageCount += 1 }
+    function refreshAvailablePlayers() { refreshAvailablePlayersCount += 1 }
 }

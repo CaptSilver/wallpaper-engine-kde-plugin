@@ -78,6 +78,35 @@ QString mprisEffectiveArtUrl(const QString& prevTrack, const QString& prevArt,
 // 0 = stopped, 1 = playing, 2 = paused, 0 for anything else.
 int toPlaybackState(const QString& status);
 
+// Strip the leading "org.mpris.MediaPlayer2." prefix from a D-Bus service name
+// (leaving any ".instance..." suffix intact). Non-MPRIS strings pass through.
+QString mprisPlayerShortName(const QString& service);
+
+// Base player name for UI listing: strips both the "org.mpris.MediaPlayer2."
+// prefix and any MPRIS2 ".instance..." multi-instance suffix.
+QString mprisPlayerBaseName(const QString& service);
+
+// Normalize a user-supplied MPRIS player filter: trims whitespace and strips an
+// optional "org.mpris.MediaPlayer2." prefix (case-insensitively). Empty means
+// Automatic (match any player).
+QString normalizeMprisPlayerFilter(const QString& filter);
+
+// Whether a D-Bus service name is an MPRIS player allowed by `filter`. An empty
+// normalized filter allows every valid "org.mpris.MediaPlayer2.<name>" service;
+// a non-empty filter matches case-insensitively against the short name or its
+// ".instance..." multi-instance variants (without prefix-matching distinct apps
+// like "spotifyd" for "spotify").
+bool mprisPlayerMatchesFilter(const QString& service, const QString& filter);
+
+// Extract sorted, case-insensitively deduplicated base player names from a raw
+// org.freedesktop.DBus.ListNames reply.
+QStringList mprisAvailablePlayersFromNames(const QStringList& busNames);
+
+// Whether an incoming bus-wide PropertiesChanged signal announces another
+// player starting playback while our active player is not playing.
+bool mprisShouldRescanOnPlaybackSignal(const QString& interface, const QVariantMap& changed,
+                                       int activePlaybackState);
+
 // Map a SceneScript user-shortcut name to a standard MPRIS Player method.
 // WE wallpaper authors pick arbitrary names (solar's `b11`/`b12`/`bplay`,
 // generic `bnext`/`bprev`/`bplaypause` etc.) — we recognize the common
@@ -103,6 +132,13 @@ class MprisMonitor : public QQuickItem {
     // and it reads true for every live item, so QML asking it whether a media
     // player is around would be told "yes" forever.
     Q_PROPERTY(bool mediaAvailable READ mediaAvailable NOTIFY mediaAvailableChanged)
+    // Optional MPRIS player filter (e.g. "spotify", "vlc", or full D-Bus name
+    // "org.mpris.MediaPlayer2.spotify"). Empty means automatic player selection.
+    Q_PROPERTY(QString preferredPlayer READ preferredPlayer WRITE setPreferredPlayer NOTIFY
+                   preferredPlayerChanged)
+    // Sorted base names of MPRIS players currently on the session bus, populated
+    // asynchronously by refreshAvailablePlayers().
+    Q_PROPERTY(QStringList availablePlayers READ availablePlayers NOTIFY availablePlayersChanged)
     // Test seam: lets tst_mpriscolors invoke the private disconnectFromPlayer
     // and applyPlaybackStatus without promoting them to public/Q_INVOKABLE
     // (production has no external caller for either; the slots are only
@@ -134,6 +170,14 @@ public:
     // transitions as the scene script's mediaStatusChanged event.
     bool mediaAvailable() const { return m_mediaAvailable; }
 
+    QString preferredPlayer() const { return m_preferredPlayer; }
+    void    setPreferredPlayer(const QString& player);
+
+    QStringList availablePlayers() const { return m_availablePlayers; }
+    // Query org.freedesktop.DBus.ListNames asynchronously and update
+    // availablePlayers without engaging playback tracking or 1Hz polling.
+    Q_INVOKABLE void refreshAvailablePlayers();
+
     // Start watching D-Bus for MPRIS player services + poll position.
     // Call from QML when the wallpaper subscribes to media-info signals
     // (propertiesChanged / playbackStateChanged / timelineChanged /
@@ -158,10 +202,14 @@ signals:
     // Carries the new value so a QML handler forwards the argument rather
     // than reading the property back off the item.
     void mediaAvailableChanged(bool available);
+    void preferredPlayerChanged(const QString& player);
+    void availablePlayersChanged(const QStringList& players);
 
 private slots:
     void handlePropertiesChanged(const QString& interface, const QVariantMap& changed,
                                  const QStringList& invalidated);
+    void handleAnyPlayerPropertiesChanged(const QString& interface, const QVariantMap& changed,
+                                          const QStringList& invalidated);
     void handleNameOwnerChanged(const QString& name, const QString& oldOwner,
                                 const QString& newOwner);
     void pollPosition();
@@ -170,7 +218,7 @@ private slots:
 private:
     void connectToPlayer(const QString& service);
     void disconnectFromPlayer();
-    void findActivePlayer();
+    void findActivePlayer(bool onlyIfPlaying = false);
     void fetchAllProperties();
     void processArtUrl(const QString& artUrl);
     // Invalidate album art already in flight and return the generation the
@@ -199,6 +247,9 @@ private:
 
     QDBusConnection m_sessionBus;
     QString         m_activeService;
+    QString         m_preferredPlayer;
+    QStringList     m_availablePlayers;
+    quint64         m_availableGen { 0 };
     QTimer          m_positionTimer;
     double          m_lastPosition { 0 };
     double          m_duration { 0 };

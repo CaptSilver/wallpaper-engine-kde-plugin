@@ -452,6 +452,75 @@ TestCase {
         }
     }
 
+    function test_mprisPlayer_rootAliasAndControlsRoundTrip() {
+        verify(typeof cfg.cfg_MprisPlayer === "string",
+               "config.qml must declare root-level cfg_MprisPlayer alias");
+        const sp = _findSettingPageByKnownProp(cfg, "cfg_MprisPlayer");
+        verify(sp !== null, "SettingPage must expose cfg_MprisPlayer");
+
+        const orig = cfg.cfg_MprisPlayer;
+        try {
+            compare(cfg.cfg_MprisPlayer, "");
+            compare(sp.cfg_MprisPlayer, "");
+
+            // Find the MprisMonitor probe, TextField, ComboBox, Clear and Refresh controls.
+            function findByObjectName(root, targetName) {
+                if (!root) return null;
+                if (root.objectName === targetName) return root;
+                const buckets = [root.children || [], root.data || [], root.resources || []];
+                for (const b of buckets) {
+                    for (let i = 0; i < b.length; i++) {
+                        const hit = findByObjectName(b[i], targetName);
+                        if (hit) return hit;
+                    }
+                }
+                return null;
+            }
+            const probe   = findByObjectName(sp, "mprisPlayerProbe");
+            const input   = findByObjectName(sp, "mprisPlayerInput");
+            const combo   = findByObjectName(sp, "mprisPlayerCombo");
+            const clear   = findByObjectName(sp, "mprisPlayerClear");
+            const refresh = findByObjectName(sp, "mprisPlayerRefresh");
+            verify(probe !== null, "SettingPage must instantiate mprisPlayerProbe");
+            verify(input !== null, "SettingPage must provide mprisPlayerInput TextField");
+            verify(combo !== null, "SettingPage must provide mprisPlayerCombo ComboBox");
+            verify(clear !== null, "SettingPage must provide mprisPlayerClear Button");
+            verify(refresh !== null, "SettingPage must provide mprisPlayerRefresh Button");
+
+            // Initial load must probe running players once without engaging playback tracking.
+            verify(probe.refreshAvailablePlayersCount >= 1);
+            compare(probe.engageCount, 0);
+
+            // Typing into the TextField updates root cfg_MprisPlayer.
+            input.text = "  spotify  ";
+            input.textEdited();
+            compare(cfg.cfg_MprisPlayer, "spotify");
+            compare(sp.cfg_MprisPlayer, "spotify");
+
+            // Populating detected players updates the ComboBox and picking one sets cfg_MprisPlayer.
+            probe.availablePlayers = ["plasma-browser-integration", "spotify", "vlc"];
+            const vlcIdx = combo.model.findIndex(item => item.value === "vlc");
+            verify(vlcIdx > 0, "detected player 'vlc' must appear in mprisPlayerCombo");
+            combo.currentIndex = vlcIdx;
+            combo.activated(vlcIdx);
+            compare(cfg.cfg_MprisPlayer, "vlc");
+            compare(input.text, "vlc");
+
+            // Clicking Refresh triggers another async probe.
+            const beforeRefresh = probe.refreshAvailablePlayersCount;
+            refresh.clicked();
+            compare(probe.refreshAvailablePlayersCount, beforeRefresh + 1);
+
+            // Clicking Clear resets to Automatic ("").
+            clear.clicked();
+            compare(cfg.cfg_MprisPlayer, "");
+            compare(input.text, "");
+            compare(combo.currentIndex, 0);
+        } finally {
+            cfg.cfg_MprisPlayer = orig;
+        }
+    }
+
     function test_iconSizesPropertyRemoved() {
         compare(cfg.iconSizes, undefined,
             "config.qml's dead PlasmaCore.Units probe (iconSizes) should be deleted, "

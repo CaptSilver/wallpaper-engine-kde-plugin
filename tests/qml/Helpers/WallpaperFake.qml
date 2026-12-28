@@ -58,6 +58,7 @@ Item {
         "HdrOutput":           false,
         "PostProcessing":      "",
         "SystemAudioCapture":  true,      // matches main.xml default
+        "MprisPlayer":         "",        // empty = automatic (matches main.xml default)
         "VideoFolderPath":     "",
         "ActivePlaylistId":    "",
         "CurrentItemIndex":    0,

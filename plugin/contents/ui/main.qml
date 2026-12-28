@@ -51,6 +51,7 @@ Rectangle {
     property real   renderScale: wallpaper.configuration.RenderScale / 100.0
     property string postProcessing: get_opt_value('postprocessing', false) ? "ultra" : ""
     property bool   systemAudioCapture: wallpaper.configuration.SystemAudioCapture
+    property string mprisPlayer: wallpaper.configuration.MprisPlayer
 
     // Honour the desktop's "Reduce animations" accessibility pref. The
     // `hasOwnProperty` guard keeps the binding silent on Plasma 6.0/6.1

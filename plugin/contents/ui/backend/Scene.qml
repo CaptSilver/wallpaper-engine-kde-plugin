@@ -44,6 +44,7 @@ Item{
     // today, not a bug — but worth noting since users may expect parity).
     MprisMonitor {
         id: mprisMonitor
+        preferredPlayer: background.mprisPlayer
         // Engage the D-Bus watch + position poll so signals fire for
         // scene-script subscribers. Other backends skip the cost
         // automatically (they never instantiate MprisMonitor).

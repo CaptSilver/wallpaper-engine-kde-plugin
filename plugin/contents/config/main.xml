@@ -150,6 +150,10 @@
       <label>System Audio Capture</label>
       <default>true</default>
     </entry>
+    <entry name="MprisPlayer" type="String">
+      <label>Preferred MPRIS media player filter (empty = automatic)</label>
+      <default></default>
+    </entry>
     <entry name="VideoFolderPath" type="Path">
       <label>Plain video wallpapers folder</label>
       <default></default>

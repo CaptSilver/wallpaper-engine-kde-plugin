@@ -209,6 +209,23 @@ private slots:
     void mediaAvailable_isOwnPropertyFollowingTheConnection();
     // The QML test stub must not offer members the real monitor lacks.
     void qmlStubSurfaceMatchesTheRealMonitor();
+
+    // ── MPRIS player filter & discovery (pure helpers + live D-Bus)
+    void playerShortAndBaseName_stripsPrefixAndInstanceSuffix();
+    void normalizePlayerFilter_trimsAndStripsPrefix();
+    void playerMatchesFilter_emptyMatchesAllMprisAndRejectsNonMpris();
+    void playerMatchesFilter_exactAndInstanceMatch_noPrefixLeak();
+    void availablePlayersFromNames_dedupsStripsAndSorts();
+    void shouldRescanOnPlaybackSignal_gatesInterfaceStatusAndActiveState();
+    void preferredPlayer_filtersFindActivePlayer_ignoresUnmatchedPlaying();
+    void preferredPlayer_ignoresUnmatchedNameOwnerAndConnectsOnMatch();
+    void preferredPlayer_liveChange_disconnectsAndSwitchesOrRescans();
+    void refreshAvailablePlayers_listsRunningMprisBaseNames();
+    // ── Automatic-mode playback switching
+    void autoMode_otherPlayerStartsPlaying_switchesFromPausedHigherRank();
+    void autoMode_activePlayerPauses_switchesToBackgroundPlayingPlayer();
+    void autoMode_activePlayerPauses_staysWhenOtherPlayerAlsoPaused();
+    void autoMode_activePlayerPlaying_ignoresOtherPlayerStarting();
 };
 
 // Helper: create a solid-color image
@@ -1407,6 +1424,19 @@ public:
         return connection.send(reply);
     }
 
+    void setPlaybackStatus(const QString& status) { m_playbackStatus = status; }
+    void emitPlaybackStatusChanged(const QDBusConnection& connection, const QString& status) {
+        m_playbackStatus = status;
+        QDBusMessage sig =
+            QDBusMessage::createSignal(QStringLiteral("/org/mpris/MediaPlayer2"),
+                                       QStringLiteral("org.freedesktop.DBus.Properties"),
+                                       QStringLiteral("PropertiesChanged"));
+        QVariantMap changed;
+        changed.insert(QStringLiteral("PlaybackStatus"), status);
+        sig << QStringLiteral("org.mpris.MediaPlayer2.Player") << changed << QStringList {};
+        connection.send(sig);
+    }
+
     // Park Position replies instead of answering, so a test can choose when
     // (and in which order) they land.
     void holdPositionReplies() { m_holdPosition = true; }
@@ -2291,7 +2321,9 @@ void TestMprisColors::qmlStubSurfaceMatchesTheRealMonitor() {
 
     // Recorders the stub adds for tests to inspect. Nothing else may be
     // invented: an addition here is a deliberate, reviewable act.
-    static const QSet<QString> recorders { "invokeShortcutCount", "lastShortcut", "engageCount" };
+    static const QSet<QString> recorders {
+        "invokeShortcutCount", "lastShortcut", "engageCount", "refreshAvailablePlayersCount"
+    };
 
     const QMetaObject*      mo      = &MprisMonitor::staticMetaObject;
     const QList<StubMember> members = parseStubMembers(qml);
@@ -2332,6 +2364,322 @@ void TestMprisColors::qmlStubSurfaceMatchesTheRealMonitor() {
                                          QString::fromUtf8(method.parameterMetaType(i).name()))));
         }
     }
+}
+
+// ===========================================================================
+// MPRIS player filter, discovery, and Automatic-mode playback switching
+// ===========================================================================
+
+namespace
+{
+
+class ScopedPeerBus {
+public:
+    explicit ScopedPeerBus(const QString& name)
+        : m_name(name), m_conn(QDBusConnection::connectToBus(QDBusConnection::SessionBus, name)) {}
+    ~ScopedPeerBus() { QDBusConnection::disconnectFromBus(m_name); }
+    QDBusConnection& conn() { return m_conn; }
+
+private:
+    QString         m_name;
+    QDBusConnection m_conn;
+};
+
+} // namespace
+
+void TestMprisColors::playerShortAndBaseName_stripsPrefixAndInstanceSuffix() {
+    QCOMPARE(wekde::mprisPlayerShortName("org.mpris.MediaPlayer2.spotify"), QString("spotify"));
+    QCOMPARE(wekde::mprisPlayerShortName("org.mpris.MediaPlayer2.vlc.instance4321"),
+             QString("vlc.instance4321"));
+    QCOMPARE(wekde::mprisPlayerShortName("spotify"), QString("spotify"));
+
+    QCOMPARE(wekde::mprisPlayerBaseName("org.mpris.MediaPlayer2.spotify"), QString("spotify"));
+    QCOMPARE(wekde::mprisPlayerBaseName("org.mpris.MediaPlayer2.vlc.instance4321"), QString("vlc"));
+    QCOMPARE(wekde::mprisPlayerBaseName("org.mpris.MediaPlayer2.firefox.instance_1_2076"),
+             QString("firefox"));
+    QCOMPARE(wekde::mprisPlayerBaseName("org.mpris.MediaPlayer2.plasma-browser-integration"),
+             QString("plasma-browser-integration"));
+    QCOMPARE(wekde::mprisPlayerBaseName("org.mpris.MediaPlayer2."), QString());
+}
+
+void TestMprisColors::normalizePlayerFilter_trimsAndStripsPrefix() {
+    QCOMPARE(wekde::normalizeMprisPlayerFilter(""), QString());
+    QCOMPARE(wekde::normalizeMprisPlayerFilter("   \t  "), QString());
+    QCOMPARE(wekde::normalizeMprisPlayerFilter("  spotify  "), QString("spotify"));
+    QCOMPARE(wekde::normalizeMprisPlayerFilter("org.mpris.MediaPlayer2.spotify"),
+             QString("spotify"));
+    QCOMPARE(wekde::normalizeMprisPlayerFilter("  ORG.MPRIS.MEDIAPLAYER2.Spotify  "),
+             QString("Spotify"));
+    QCOMPARE(wekde::normalizeMprisPlayerFilter("org.mpris.MediaPlayer2."), QString());
+}
+
+void TestMprisColors::playerMatchesFilter_emptyMatchesAllMprisAndRejectsNonMpris() {
+    QVERIFY(wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.spotify", ""));
+    QVERIFY(wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.plasma-browser-integration",
+                                            "   "));
+    QVERIFY(! wekde::mprisPlayerMatchesFilter("org.freedesktop.DBus", ""));
+    QVERIFY(! wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.", ""));
+}
+
+void TestMprisColors::playerMatchesFilter_exactAndInstanceMatch_noPrefixLeak() {
+    // Exact match, case-insensitive, with or without full D-Bus prefix.
+    QVERIFY(wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.spotify", "spotify"));
+    QVERIFY(wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.spotify", "Spotify"));
+    QVERIFY(wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.spotify",
+                                            "org.mpris.MediaPlayer2.spotify"));
+    // Multi-instance MPRIS suffixes match their base name.
+    QVERIFY(wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.vlc.instance4321", "vlc"));
+    QVERIFY(wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.firefox.instance_1_2076",
+                                            "firefox"));
+    QVERIFY(wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.vlc.instance4321",
+                                            "vlc.instance4321"));
+    // Must not falsely prefix-match distinct players.
+    QVERIFY(! wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.spotifyd", "spotify"));
+    QVERIFY(! wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.plasma-browser-integration",
+                                              "spotify"));
+    QVERIFY(! wekde::mprisPlayerMatchesFilter("org.mpris.MediaPlayer2.vlc.instance4321",
+                                              "vlc.instance9999"));
+}
+
+void TestMprisColors::availablePlayersFromNames_dedupsStripsAndSorts() {
+    const QStringList names {
+        "org.freedesktop.DBus",
+        ":1.42",
+        "org.mpris.MediaPlayer2.vlc.instance99",
+        "org.mpris.MediaPlayer2.spotify",
+        "org.mpris.MediaPlayer2.vlc.instance100",
+        "org.mpris.MediaPlayer2.plasma-browser-integration",
+        "org.mpris.MediaPlayer2.Spotify",
+        "org.mpris.MediaPlayer2.",
+    };
+    const QStringList players = wekde::mprisAvailablePlayersFromNames(names);
+    QCOMPARE(players, QStringList({ "plasma-browser-integration", "spotify", "vlc" }));
+}
+
+void TestMprisColors::shouldRescanOnPlaybackSignal_gatesInterfaceStatusAndActiveState() {
+    QVariantMap playing;
+    playing["PlaybackStatus"] = QStringLiteral("Playing");
+    QVariantMap paused;
+    paused["PlaybackStatus"] = QStringLiteral("Paused");
+    QVariantMap metaOnly;
+    metaOnly["Metadata"] = QVariantMap {};
+
+    // Active player not playing -> another player announcing Playing triggers rescan.
+    QVERIFY(wekde::mprisShouldRescanOnPlaybackSignal("org.mpris.MediaPlayer2.Player", playing, 0));
+    QVERIFY(wekde::mprisShouldRescanOnPlaybackSignal("org.mpris.MediaPlayer2.Player", playing, 2));
+    QVERIFY(wekde::mprisShouldRescanOnPlaybackSignal("org.mpris.MediaPlayer2.Player", playing, -1));
+    // Active player already playing -> do not interrupt it.
+    QVERIFY(
+        ! wekde::mprisShouldRescanOnPlaybackSignal("org.mpris.MediaPlayer2.Player", playing, 1));
+    // Non-Playing status, missing PlaybackStatus, or wrong interface -> ignore.
+    QVERIFY(! wekde::mprisShouldRescanOnPlaybackSignal("org.mpris.MediaPlayer2.Player", paused, 2));
+    QVERIFY(
+        ! wekde::mprisShouldRescanOnPlaybackSignal("org.mpris.MediaPlayer2.Player", metaOnly, 2));
+    QVERIFY(! wekde::mprisShouldRescanOnPlaybackSignal("org.mpris.MediaPlayer2", playing, 2));
+}
+
+void TestMprisColors::preferredPlayer_filtersFindActivePlayer_ignoresUnmatchedPlaying() {
+    ScopedPeerBus         busA(QStringLiteral("wek_filter_a"));
+    ScopedPeerBus         busB(QStringLiteral("wek_filter_b"));
+    FakeMprisService      browserSvc("Playing", 60'000'000, 0, "Browser Tab");
+    FakeMprisService      spotifySvc("Paused", 120'000'000, 0, "Spotify Track");
+    FakeMprisRegistration regBrowser(&browserSvc, "filter_browser", busA.conn());
+    FakeMprisRegistration regSpotify(&spotifySvc, "filter_spotify", busB.conn());
+    if (! regBrowser.ok() || ! regSpotify.ok())
+        QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m;
+    m.setPreferredPlayer(QStringLiteral("testfake_filter_spotify"));
+    m.engage();
+
+    QTRY_COMPARE_WITH_TIMEOUT(m.activeService(), regSpotify.serviceName(), 5000);
+}
+
+void TestMprisColors::preferredPlayer_ignoresUnmatchedNameOwnerAndConnectsOnMatch() {
+    MprisMonitor m;
+    m.setPreferredPlayer(QStringLiteral("spotify"));
+
+    // Unmatched player appearing while disconnected must be ignored.
+    invokeSlot(&m,
+               "handleNameOwnerChanged",
+               Q_ARG(QString, "org.mpris.MediaPlayer2.plasma-browser-integration"),
+               Q_ARG(QString, ""),
+               Q_ARG(QString, ":1.70"));
+    QCOMPARE(m.activeService(), QString());
+
+    // Matching player appearing connects immediately.
+    invokeSlot(&m,
+               "handleNameOwnerChanged",
+               Q_ARG(QString, "org.mpris.MediaPlayer2.spotify"),
+               Q_ARG(QString, ""),
+               Q_ARG(QString, ":1.71"));
+    QCOMPARE(m.activeService(), QString("org.mpris.MediaPlayer2.spotify"));
+
+    // Matching player vanishes -> disconnects; unmatched player still ignored.
+    invokeSlot(&m,
+               "handleNameOwnerChanged",
+               Q_ARG(QString, "org.mpris.MediaPlayer2.spotify"),
+               Q_ARG(QString, ":1.71"),
+               Q_ARG(QString, ""));
+    QCOMPARE(m.activeService(), QString());
+    invokeSlot(&m,
+               "handleNameOwnerChanged",
+               Q_ARG(QString, "org.mpris.MediaPlayer2.chromium.instance42"),
+               Q_ARG(QString, ""),
+               Q_ARG(QString, ":1.72"));
+    QCOMPARE(m.activeService(), QString());
+}
+
+void TestMprisColors::preferredPlayer_liveChange_disconnectsAndSwitchesOrRescans() {
+    ScopedPeerBus         busA(QStringLiteral("wek_live_a"));
+    ScopedPeerBus         busB(QStringLiteral("wek_live_b"));
+    FakeMprisService      svcA("Playing", 60'000'000, 0, "Track A");
+    FakeMprisService      svcB("Paused", 90'000'000, 0, "Track B");
+    FakeMprisRegistration regA(&svcA, "live_alpha", busA.conn());
+    FakeMprisRegistration regB(&svcB, "live_beta", busB.conn());
+    if (! regA.ok() || ! regB.ok())
+        QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m;
+    QSignalSpy   prefSpy(&m, &MprisMonitor::preferredPlayerChanged);
+    m.setPreferredPlayer(QStringLiteral("org.mpris.MediaPlayer2.testfake_live_alpha"));
+    QCOMPARE(m.preferredPlayer(), QString("testfake_live_alpha"));
+    QCOMPARE(prefSpy.count(), 1);
+
+    m.engage();
+    QTRY_COMPARE_WITH_TIMEOUT(m.activeService(), regA.serviceName(), 5000);
+
+    // Switching live to a nonexistent player disconnects cleanly.
+    m.setPreferredPlayer(QStringLiteral("testfake_live_nonexistent"));
+    QCOMPARE(m.activeService(), QString());
+    QCOMPARE(m.mediaAvailable(), false);
+
+    // Switching live to player B connects to B without restart.
+    m.setPreferredPlayer(QStringLiteral("testfake_live_beta"));
+    QTRY_COMPARE_WITH_TIMEOUT(m.activeService(), regB.serviceName(), 5000);
+    QCOMPARE(m.mediaAvailable(), true);
+}
+
+void TestMprisColors::refreshAvailablePlayers_listsRunningMprisBaseNames() {
+    ScopedPeerBus         busA(QStringLiteral("wek_list_a"));
+    ScopedPeerBus         busB(QStringLiteral("wek_list_b"));
+    FakeMprisService      svcA("Paused");
+    FakeMprisService      svcB("Paused");
+    FakeMprisRegistration regA(&svcA, "avail_app.instance101", busA.conn());
+    FakeMprisRegistration regB(&svcB, "avail_app.instance202", busB.conn());
+    if (! regA.ok() || ! regB.ok())
+        QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m; // intentionally NOT engaged — probe works without 1Hz poll
+    QSignalSpy   spy(&m, &MprisMonitor::availablePlayersChanged);
+    m.refreshAvailablePlayers();
+
+    QTRY_VERIFY_WITH_TIMEOUT(m.availablePlayers().contains(QStringLiteral("testfake_avail_app")),
+                             5000);
+    // Both .instance101 and .instance202 collapse into a single base entry.
+    QCOMPARE(m.availablePlayers().count(QStringLiteral("testfake_avail_app")), 1);
+    QVERIFY(spy.count() >= 1);
+}
+
+void TestMprisColors::autoMode_otherPlayerStartsPlaying_switchesFromPausedHigherRank() {
+    ScopedPeerBus         busA(QStringLiteral("wek_auto_play_a"));
+    ScopedPeerBus         busB(QStringLiteral("wek_auto_play_b"));
+    FakeMprisService      svcFirst("Paused", 60'000'000, 0, "Paused First");
+    FakeMprisService      svcSecond("Paused", 120'000'000, 0, "Second Track");
+    FakeMprisRegistration regFirst(&svcFirst, "auto_play.instance1", busA.conn());
+    FakeMprisRegistration regSecond(&svcSecond, "auto_play.instance2", busB.conn());
+    if (! regFirst.ok() || ! regSecond.ok())
+        QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m;
+    // Pin to the multi-instance base name so unrelated host players on a live
+    // desktop bus cannot interfere, while still exercising multi-player switching.
+    m.setPreferredPlayer(QStringLiteral("testfake_auto_play"));
+    m.engage();
+    QTRY_VERIFY_WITH_TIMEOUT(! m.activeService().isEmpty(), 5000);
+
+    // Ensure the active player's Paused status has settled.
+    QTRY_COMPARE_WITH_TIMEOUT(m.m_playbackState, 2, 5000);
+    const QString     initial        = m.activeService();
+    const bool        firstIsInitial = (initial == regFirst.serviceName());
+    FakeMprisService& otherSvc       = firstIsInitial ? svcSecond : svcFirst;
+    QDBusConnection&  otherConn      = firstIsInitial ? busB.conn() : busA.conn();
+    const QString     otherName = firstIsInitial ? regSecond.serviceName() : regFirst.serviceName();
+
+    // The other player starts playing -> monitor must switch to it.
+    otherSvc.emitPlaybackStatusChanged(otherConn, QStringLiteral("Playing"));
+    QTRY_COMPARE_WITH_TIMEOUT(m.activeService(), otherName, 5000);
+}
+
+void TestMprisColors::autoMode_activePlayerPauses_switchesToBackgroundPlayingPlayer() {
+    ScopedPeerBus         busA(QStringLiteral("wek_auto_pause_a"));
+    ScopedPeerBus         busB(QStringLiteral("wek_auto_pause_b"));
+    FakeMprisService      svcFirst("Playing", 60'000'000, 0, "First");
+    FakeMprisService      svcSecond("Playing", 120'000'000, 0, "Second");
+    FakeMprisRegistration regFirst(&svcFirst, "auto_pause.instance1", busA.conn());
+    FakeMprisRegistration regSecond(&svcSecond, "auto_pause.instance2", busB.conn());
+    if (! regFirst.ok() || ! regSecond.ok())
+        QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m;
+    m.setPreferredPlayer(QStringLiteral("testfake_auto_pause"));
+    m.engage();
+    QTRY_VERIFY_WITH_TIMEOUT(! m.activeService().isEmpty() && m.m_playbackState == 1, 5000);
+
+    const bool        firstIsActive = (m.activeService() == regFirst.serviceName());
+    FakeMprisService& activeSvc     = firstIsActive ? svcFirst : svcSecond;
+    QDBusConnection&  activeConn    = firstIsActive ? busA.conn() : busB.conn();
+    const QString     otherName = firstIsActive ? regSecond.serviceName() : regFirst.serviceName();
+
+    // Active player pauses while the other is still Playing -> switch to other.
+    activeSvc.emitPlaybackStatusChanged(activeConn, QStringLiteral("Paused"));
+    QTRY_COMPARE_WITH_TIMEOUT(m.activeService(), otherName, 5000);
+}
+
+void TestMprisColors::autoMode_activePlayerPauses_staysWhenOtherPlayerAlsoPaused() {
+    ScopedPeerBus         busA(QStringLiteral("wek_auto_stay_a"));
+    ScopedPeerBus         busB(QStringLiteral("wek_auto_stay_b"));
+    FakeMprisService      svcFirst("Paused", 60'000'000, 0, "First Paused");
+    FakeMprisService      svcSecond("Playing", 120'000'000, 0, "Second Playing");
+    FakeMprisRegistration regFirst(&svcFirst, "auto_stay.instance1", busA.conn());
+    FakeMprisRegistration regSecond(&svcSecond, "auto_stay.instance2", busB.conn());
+    if (! regFirst.ok() || ! regSecond.ok())
+        QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m;
+    m.setPreferredPlayer(QStringLiteral("testfake_auto_stay"));
+    m.engage();
+    // Second is Playing, so monitor attaches to Second.
+    QTRY_COMPARE_WITH_TIMEOUT(m.activeService(), regSecond.serviceName(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(m.m_playbackState, 1, 5000);
+
+    // User pauses Second; First is also Paused -> must STAY on Second (no hijack).
+    svcSecond.emitPlaybackStatusChanged(busB.conn(), QStringLiteral("Paused"));
+    QTRY_COMPARE_WITH_TIMEOUT(m.m_playbackState, 2, 5000);
+    QTest::qWait(250);
+    QCOMPARE(m.activeService(), regSecond.serviceName());
+}
+
+void TestMprisColors::autoMode_activePlayerPlaying_ignoresOtherPlayerStarting() {
+    ScopedPeerBus         busA(QStringLiteral("wek_auto_keep_a"));
+    ScopedPeerBus         busB(QStringLiteral("wek_auto_keep_b"));
+    FakeMprisService      svcFirst("Playing", 60'000'000, 0, "Active Playing");
+    FakeMprisService      svcSecond("Paused", 120'000'000, 0, "Background Paused");
+    FakeMprisRegistration regFirst(&svcFirst, "auto_keep.instance1", busA.conn());
+    FakeMprisRegistration regSecond(&svcSecond, "auto_keep.instance2", busB.conn());
+    if (! regFirst.ok() || ! regSecond.ok())
+        QSKIP("session bus or service registration unavailable in this env");
+
+    MprisMonitor m;
+    m.setPreferredPlayer(QStringLiteral("testfake_auto_keep"));
+    m.engage();
+    QTRY_COMPARE_WITH_TIMEOUT(m.activeService(), regFirst.serviceName(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(m.m_playbackState, 1, 5000);
+
+    // Second starts playing while First is still actively Playing -> keep First.
+    svcSecond.emitPlaybackStatusChanged(busB.conn(), QStringLiteral("Playing"));
+    QTest::qWait(250);
+    QCOMPARE(m.activeService(), regFirst.serviceName());
 }
 
 QTEST_GUILESS_MAIN(TestMprisColors)

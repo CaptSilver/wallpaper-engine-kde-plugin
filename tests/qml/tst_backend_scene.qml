@@ -155,6 +155,16 @@ TestCase {
         compare(statusSpy.signalArguments[1][0], true);
     }
 
+    function test_mprisPreferredPlayerBindsFromBackground() {
+        const mpris = _findChildByMethodName(scene, "invokeShortcut");
+        verify(mpris !== null);
+        compare(mpris.preferredPlayer, "");
+        background.mprisPlayer = "spotify";
+        compare(mpris.preferredPlayer, "spotify");
+        background.mprisPlayer = "";
+        compare(mpris.preferredPlayer, "");
+    }
+
     // ── SceneViewer Connections handlers ──────────────────────────────────────
     function _findScenePlayer() {
         const buckets = [scene.children || [], scene.data || []];

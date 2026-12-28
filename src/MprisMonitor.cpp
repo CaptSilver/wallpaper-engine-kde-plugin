@@ -42,6 +42,68 @@ int wekde::toPlaybackState(const QString& status) {
     return 0; // Stopped or unknown
 }
 
+QString wekde::mprisPlayerShortName(const QString& service) {
+    const QString prefix = QString::fromLatin1(MPRIS_PREFIX);
+    if (service.startsWith(prefix)) return service.mid(prefix.size());
+    return service;
+}
+
+QString wekde::mprisPlayerBaseName(const QString& service) {
+    QString         shortName = mprisPlayerShortName(service);
+    const QString   marker    = QStringLiteral(".instance");
+    const qsizetype idx       = shortName.indexOf(marker, 0, Qt::CaseInsensitive);
+    if (idx >= 0) shortName.truncate(idx);
+    return shortName;
+}
+
+QString wekde::normalizeMprisPlayerFilter(const QString& filter) {
+    QString       trimmed = filter.trimmed();
+    const QString prefix  = QString::fromLatin1(MPRIS_PREFIX);
+    if (trimmed.startsWith(prefix, Qt::CaseInsensitive)) {
+        trimmed = trimmed.mid(prefix.size()).trimmed();
+    }
+    return trimmed;
+}
+
+bool wekde::mprisPlayerMatchesFilter(const QString& service, const QString& filter) {
+    const QString prefix = QString::fromLatin1(MPRIS_PREFIX);
+    if (! service.startsWith(prefix)) return false;
+    const QString shortName = service.mid(prefix.size());
+    if (shortName.isEmpty()) return false;
+
+    const QString norm = normalizeMprisPlayerFilter(filter);
+    if (norm.isEmpty()) return true;
+    if (shortName.compare(norm, Qt::CaseInsensitive) == 0) return true;
+    return shortName.startsWith(norm + QStringLiteral(".instance"), Qt::CaseInsensitive);
+}
+
+QStringList wekde::mprisAvailablePlayersFromNames(const QStringList& busNames) {
+    const QString prefix = QString::fromLatin1(MPRIS_PREFIX);
+    QSet<QString> seenLower;
+    QStringList   players;
+    for (const QString& name : busNames) {
+        if (! name.startsWith(prefix)) continue;
+        const QString base = mprisPlayerBaseName(name);
+        if (base.isEmpty()) continue;
+        const QString key = base.toLower();
+        if (seenLower.contains(key)) continue;
+        seenLower.insert(key);
+        players << base;
+    }
+    std::sort(players.begin(), players.end(), [](const QString& a, const QString& b) {
+        return a.compare(b, Qt::CaseInsensitive) < 0;
+    });
+    return players;
+}
+
+bool wekde::mprisShouldRescanOnPlaybackSignal(const QString& interface, const QVariantMap& changed,
+                                              int activePlaybackState) {
+    if (activePlaybackState == 1) return false;
+    if (interface != MPRIS_PLAYER_IF) return false;
+    if (! changed.contains(QStringLiteral("PlaybackStatus"))) return false;
+    return toPlaybackState(changed.value(QStringLiteral("PlaybackStatus")).toString()) == 1;
+}
+
 QString wekde::mapShortcutToMpris(const QString& name) {
     // Lowercase comparison — WE shortcut names are author-chosen and mixed case.
     const QString n = name.toLower();
@@ -151,6 +213,43 @@ MprisMonitor::~MprisMonitor() {
     m_pool.waitForDone();
 }
 
+void MprisMonitor::setPreferredPlayer(const QString& player) {
+    const QString normalized = wekde::normalizeMprisPlayerFilter(player);
+    if (m_preferredPlayer == normalized) return;
+    m_preferredPlayer = normalized;
+    emit preferredPlayerChanged(m_preferredPlayer);
+
+    if (! m_engaged) return;
+
+    if (! m_activeService.isEmpty() &&
+        ! wekde::mprisPlayerMatchesFilter(m_activeService, m_preferredPlayer)) {
+        disconnectFromPlayer();
+    }
+    if (m_activeService.isEmpty() || m_preferredPlayer.isEmpty()) {
+        findActivePlayer();
+    }
+}
+
+void MprisMonitor::refreshAvailablePlayers() {
+    if (! m_sessionBus.isConnected()) return;
+    const quint64 gen     = ++m_availableGen;
+    QDBusMessage  listMsg = QDBusMessage::createMethodCall(
+        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames");
+    auto* watcher = new QDBusPendingCallWatcher(m_sessionBus.asyncCall(listMsg), this);
+    connect(
+        watcher, &QDBusPendingCallWatcher::finished, this, [this, gen](QDBusPendingCallWatcher* w) {
+            w->deleteLater();
+            if (gen != m_availableGen) return;
+            QDBusPendingReply<QStringList> reply = *w;
+            if (! reply.isValid()) return;
+            const QStringList next = wekde::mprisAvailablePlayersFromNames(reply.value());
+            if (next != m_availablePlayers) {
+                m_availablePlayers = next;
+                emit availablePlayersChanged(m_availablePlayers);
+            }
+        });
+}
+
 void MprisMonitor::ensureEngaged() {
     if (m_engaged) return;
     if (! m_sessionBus.isConnected()) {
@@ -167,6 +266,17 @@ void MprisMonitor::ensureEngaged() {
                          this,
                          SLOT(handleNameOwnerChanged(QString, QString, QString)));
 
+    // Watch PlaybackStatus announcements from any MPRIS player so a newly
+    // playing player can take over while the currently bound player is paused
+    // or stopped (e.g. Spotify starting while plasma-browser-integration sits
+    // paused on an open browser tab).
+    m_sessionBus.connect(QString(),
+                         MPRIS_PATH,
+                         DBUS_PROPS_IF,
+                         "PropertiesChanged",
+                         this,
+                         SLOT(handleAnyPlayerPropertiesChanged(QString, QVariantMap, QStringList)));
+
     // Position polling timer (1 Hz while playing)
     m_positionTimer.setInterval(1000);
     connect(&m_positionTimer, &QTimer::timeout, this, &MprisMonitor::pollPosition);
@@ -175,13 +285,14 @@ void MprisMonitor::ensureEngaged() {
     findActivePlayer();
 }
 
-void MprisMonitor::findActivePlayer() {
+void MprisMonitor::findActivePlayer(bool onlyIfPlaying) {
     // Async fan-out/fan-in.  Start a new scan generation so any late replies
     // from a previous (now-superseded) scan are ignored — e.g. when an active
     // player vanishes and re-triggers this while an earlier scan is still in
     // flight.
-    const quint64 gen = ++m_scanGeneration;
-    m_scanPending     = 0;
+    const quint64 gen            = ++m_scanGeneration;
+    const bool    requirePlaying = onlyIfPlaying && ! m_activeService.isEmpty();
+    m_scanPending                = 0;
     m_scanBest.clear();
     m_scanBestRank = -1;
 
@@ -191,18 +302,18 @@ void MprisMonitor::findActivePlayer() {
     connect(listWatcher,
             &QDBusPendingCallWatcher::finished,
             this,
-            [this, gen](QDBusPendingCallWatcher* w) {
+            [this, gen, requirePlaying](QDBusPendingCallWatcher* w) {
                 w->deleteLater();
                 if (gen != m_scanGeneration) return; // superseded by a newer scan
                 QDBusPendingReply<QStringList> reply = *w;
                 if (! reply.isValid()) return;
 
-                // Collect MPRIS-prefixed names, preserving ListNames order so the
-                // first-seen preference (when nothing is "Playing") is stable
-                // regardless of async reply arrival order.
+                // Collect MPRIS-prefixed names matching the filter, preserving
+                // ListNames order so the first-seen preference (when nothing is
+                // "Playing") is stable regardless of async reply arrival order.
                 QStringList players;
                 for (const QString& name : reply.value()) {
-                    if (name.startsWith(MPRIS_PREFIX)) players << name;
+                    if (wekde::mprisPlayerMatchesFilter(name, m_preferredPlayer)) players << name;
                 }
                 if (players.isEmpty()) return;
 
@@ -217,19 +328,21 @@ void MprisMonitor::findActivePlayer() {
                     connect(sw,
                             &QDBusPendingCallWatcher::finished,
                             this,
-                            [this, gen, i, name](QDBusPendingCallWatcher* sw2) {
+                            [this, gen, requirePlaying, i, name](QDBusPendingCallWatcher* sw2) {
                                 sw2->deleteLater();
                                 if (gen != m_scanGeneration) return; // superseded
                                 QDBusPendingReply<QVariant> statusReply = *sw2;
                                 const bool playing = statusReply.isValid() &&
                                                      statusReply.value().toString() == "Playing";
-                                const int  rank    = wekde::mprisPlayerRank(name, playing);
-                                const bool better  = wekde::mprisScanCandidateBetter(
-                                    rank, i, m_scanBestRank, m_scanBestIndex);
-                                if (better) {
-                                    m_scanBestIndex = i;
-                                    m_scanBest      = name;
-                                    m_scanBestRank  = rank;
+                                if (! requirePlaying || playing) {
+                                    const int  rank   = wekde::mprisPlayerRank(name, playing);
+                                    const bool better = wekde::mprisScanCandidateBetter(
+                                        rank, i, m_scanBestRank, m_scanBestIndex);
+                                    if (better) {
+                                        m_scanBestIndex = i;
+                                        m_scanBest      = name;
+                                        m_scanBestRank  = rank;
+                                    }
                                 }
 
                                 if (--m_scanPending <= 0 && ! m_scanBest.isEmpty()) {
@@ -302,14 +415,23 @@ void MprisMonitor::disconnectFromPlayer() {
 }
 
 void MprisMonitor::applyPlaybackStatus(const QString& status) {
-    int state = toPlaybackState(status);
+    const int state = toPlaybackState(status);
     if (state != m_playbackState) {
-        m_playbackState = state;
+        const bool wasPlaying = (m_playbackState == 1);
+        m_playbackState       = state;
         emit playbackStateChanged(state);
-        if (state == 1)
+        if (state == 1) {
             m_positionTimer.start();
-        else
+        } else {
             m_positionTimer.stop();
+            // When the active player pauses or stops, yield to another
+            // matching player if one is actively playing — without letting a
+            // paused higher-ranked player (like plasma-browser-integration)
+            // hijack focus when nothing else is playing.
+            if (wasPlaying && m_engaged && ! m_activeService.isEmpty()) {
+                findActivePlayer(/*onlyIfPlaying=*/true);
+            }
+        }
     }
 }
 
@@ -420,13 +542,29 @@ void MprisMonitor::handlePropertiesChanged(const QString& interface, const QVari
     }
 }
 
+void MprisMonitor::handleAnyPlayerPropertiesChanged(const QString&     interface,
+                                                    const QVariantMap& changed,
+                                                    const QStringList& /*invalidated*/) {
+    if (! wekde::mprisShouldRescanOnPlaybackSignal(interface, changed, m_playbackState)) return;
+    findActivePlayer(/*onlyIfPlaying=*/true);
+}
+
 void MprisMonitor::handleNameOwnerChanged(const QString& name, const QString& oldOwner,
                                           const QString& newOwner) {
     Q_UNUSED(oldOwner)
     if (! name.startsWith(MPRIS_PREFIX)) return;
 
+    if (name == m_activeService && newOwner.isEmpty()) {
+        // Our active player vanished — try to find another matching player
+        disconnectFromPlayer();
+        findActivePlayer();
+        return;
+    }
+
+    if (! wekde::mprisPlayerMatchesFilter(name, m_preferredPlayer)) return;
+
     if (! newOwner.isEmpty() && m_activeService.isEmpty()) {
-        // New player appeared and we have no active one
+        // New matching player appeared and we have no active one
         connectToPlayer(name);
     } else if (! newOwner.isEmpty() && name != m_activeService &&
                wekde::mprisPlayerRank(name, false) >
@@ -434,10 +572,6 @@ void MprisMonitor::handleNameOwnerChanged(const QString& name, const QString& ol
         // A player preferred on name alone (plasma-browser-integration, which
         // often registers just after the browser's own player): rescan so the
         // ranking can move to it if it is playing.
-        findActivePlayer();
-    } else if (name == m_activeService && newOwner.isEmpty()) {
-        // Our active player vanished — try to find another
-        disconnectFromPlayer();
         findActivePlayer();
     }
 }

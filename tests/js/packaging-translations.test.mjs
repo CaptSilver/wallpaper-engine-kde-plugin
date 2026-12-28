@@ -105,8 +105,12 @@ test('the rpm spec owns the translation catalogs the build installs', () => {
 // but comments counts as empty too.  So run the spec's own catalog-collection
 // line — macros expanded by rpmspec, not re-implemented here — against a fake
 // buildroot in both states that matter.
+function isCiEnv() {
+    return process.env.CI === 'true' || process.env.CI === '1' || process.env.WEK_IN_CI === '1';
+}
+
 const findLangSh = '/usr/lib/rpm/find-lang.sh';
-const tooling = (() => {
+const missingTooling = (() => {
     try {
         readFileSync(findLangSh);
         execFileSync('rpmspec', ['--version'], { stdio: 'ignore' });
@@ -115,6 +119,7 @@ const tooling = (() => {
         return 'rpmspec / find-lang.sh not available';
     }
 })();
+const tooling = missingTooling && !isCiEnv() ? missingTooling : false;
 
 // _topdir is redirected so the %{buildroot} rpm hands the command lands in the
 // throwaway tree; that path is read back out of the expanded command rather
@@ -157,6 +162,11 @@ function manifestEntries(dir) {
 }
 
 function collectCatalogs(catalogs) {
+    assert.equal(
+        missingTooling,
+        false,
+        'rpmspec and /usr/lib/rpm/find-lang.sh are missing under CI / WEK_IN_CI — install rpm-build so translation manifest checks do not skip silently',
+    );
     const work = mkdtempSync(join(tmpdir(), 'wek-findlang-'));
     try {
         const { command, buildroot } = catalogCollection(work);

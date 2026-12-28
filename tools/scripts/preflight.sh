@@ -201,6 +201,10 @@ DEPS_FEDORA=(
     # tst_mpriscolors ctest wrapper uses to spin up a private bus (nodejs above
     # covers tst_js). Without it that test reports "Not Run", not a clean skip.
     dbus-daemon
+
+    # RPM packaging tests: rpm-build ships rpmspec and /usr/lib/rpm/find-lang.sh
+    # for tests/js/packaging-*.test.mjs, which otherwise skip silently.
+    rpm-build
 )
 
 # ── Distrobox detection + bootstrap ──────────────────────────────────────────
@@ -235,13 +239,13 @@ container_exists() {
 
 # Fast probe of the lint/test-critical binaries inside an EXISTING box. A box
 # created by build-packages.sh (or provisioned against an older DEPS_FEDORA) can
-# be missing these, which surfaces as silent ctest "Not Run" — tst_js needs
-# node, tst_mpriscolors needs dbus-run-session — instead of a clean failure.
-# When any are absent we re-run the idempotent dnf install rather than running
-# the gate against a half-provisioned box.
+# be missing these, which surfaces as silent ctest "Not Run" or skipped subtests
+# — tst_js needs node and rpmspec, tst_mpriscolors needs dbus-run-session —
+# instead of a clean failure. When any are absent we re-run the idempotent dnf
+# install rather than running the gate against a half-provisioned box.
 deps_present() {
     distrobox enter "$CONTAINER_NAME" -- bash -lc \
-        "command -v clang-format >/dev/null && command -v node >/dev/null && command -v dbus-run-session >/dev/null && [ -x /usr/lib64/llvm$MULL_LLVM_MAJOR/bin/clang++ ]" \
+        "command -v clang-format >/dev/null && command -v node >/dev/null && command -v dbus-run-session >/dev/null && command -v rpmspec >/dev/null && [ -x /usr/lib64/llvm$MULL_LLVM_MAJOR/bin/clang++ ]" \
         >/dev/null 2>&1
 }
 

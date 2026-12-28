@@ -11,6 +11,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -278,12 +279,86 @@ test("tests/CMakeLists.txt's FHMPV_FOUND gate is missing the enabled-branch STAT
     assert.equal(count, 2, `expected one "libmpv found" + one "libmpv not found" STATUS line, found ${count}`);
 });
 
-function shellFunctionBlock(text, name) {
+function shellFunctionBlock(text, name, sourceName = 'tools/scripts/build-packages.sh') {
     const re = new RegExp(`^${name}\\(\\) \\{\\n([\\s\\S]*?)^\\}`, 'm');
     const m = re.exec(text);
-    assert.ok(m, `tools/scripts/build-packages.sh no longer defines ${name}()`);
+    assert.ok(m, `${sourceName} no longer defines ${name}()`);
     return m[1];
 }
+
+// Run one packaging test file in a child node process whose PATH contains no
+// rpmspec binary, so we can exercise its skip-vs-fail handling without touching
+// the host environment.
+function runNodeTestWithoutRpmspec(relPath, extraEnv = {}) {
+    const env = { ...process.env, ...extraEnv };
+    // node --test exports NODE_TEST_CONTEXT into test workers and skips nested
+    // `--test` invocations when it is set; strip it so the child runs for real.
+    delete env.NODE_TEST_CONTEXT;
+    if (!('CI' in extraEnv)) delete env.CI;
+    if (!('WEK_IN_CI' in extraEnv)) delete env.WEK_IN_CI;
+    env.PATH = dirname(fileURLToPath(import.meta.url));
+    return spawnSync(process.execPath, ['--test', join(repoRoot, relPath)], {
+        env,
+        encoding: 'utf8',
+    });
+}
+
+test('rpm-build is provisioned wherever tst_js runs and probed by preflight deps_present()', () => {
+    const missing = [];
+    if (!preflightDeps().has('rpm-build')) {
+        missing.push('tools/scripts/preflight.sh DEPS_FEDORA is missing rpm-build');
+    }
+    if (!ciUnitTestsDnfInstall().has('rpm-build')) {
+        missing.push('.github/workflows/ci.yml unit-tests job is missing rpm-build');
+    }
+    const preflightText = readFileSync(join(repoRoot, 'tools', 'scripts', 'preflight.sh'), 'utf8');
+    const depsPresent = shellFunctionBlock(preflightText, 'deps_present', 'tools/scripts/preflight.sh');
+    if (!/command -v rpmspec\b/.test(depsPresent)) {
+        missing.push('tools/scripts/preflight.sh deps_present() does not probe rpmspec');
+    }
+    assert.deepEqual(missing, [], missing.join('\n  '));
+});
+
+test('rpmspec-driven packaging tests fail instead of skipping under CI or WEK_IN_CI when rpmspec is absent', () => {
+    const files = [
+        'tests/js/packaging-spec-targets.test.mjs',
+        'tests/js/packaging-translations.test.mjs',
+    ];
+    for (const relPath of files) {
+        for (const extraEnv of [{ CI: 'true' }, { CI: '1' }, { WEK_IN_CI: '1' }]) {
+            const label = Object.entries(extraEnv)
+                .map(([k, v]) => `${k}=${v}`)
+                .join(' ');
+            const res = runNodeTestWithoutRpmspec(relPath, extraEnv);
+            assert.notEqual(
+                res.status,
+                0,
+                `${relPath} exited 0 (silently skipped) under ${label} with rpmspec missing:\n${res.stdout}\n${res.stderr}`,
+            );
+            assert.match(
+                `${res.stdout}\n${res.stderr}`,
+                /rpm-build/,
+                `${relPath} under ${label} should tell the caller to install rpm-build`,
+            );
+            assert.match(
+                res.stdout,
+                /# fail [1-9]/,
+                `${relPath} under ${label} should report failing tests, not a silent skip`,
+            );
+        }
+        const unprovisioned = runNodeTestWithoutRpmspec(relPath);
+        assert.equal(
+            unprovisioned.status,
+            0,
+            `${relPath} should still skip cleanly outside CI / WEK_IN_CI when rpmspec is absent:\n${unprovisioned.stdout}\n${unprovisioned.stderr}`,
+        );
+        assert.match(
+            unprovisioned.stdout,
+            /# SKIP /,
+            `${relPath} should actually execute and mark rpmspec subtests as skipped outside CI / WEK_IN_CI`,
+        );
+    }
+});
 
 test('build-packages.sh installs build deps from the packaging manifests instead of drifting copies', () => {
     const text = readFileSync(join(repoRoot, 'tools', 'scripts', 'build-packages.sh'), 'utf8');

@@ -18,7 +18,12 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const specPath = join(repoRoot, 'rpm', 'wek.spec');
 
-// rpmspec is not guaranteed on a freshly recreated dev box; skip rather than fail.
+// rpmspec is not guaranteed on a freshly recreated dev box; skip outside CI,
+// but fail loudly under CI / WEK_IN_CI so the gate cannot drop spec coverage.
+function isCiEnv() {
+    return process.env.CI === 'true' || process.env.CI === '1' || process.env.WEK_IN_CI === '1';
+}
+
 function haveRpmspec() {
     try {
         execFileSync('rpmspec', ['--version'], { stdio: 'ignore' });
@@ -29,9 +34,14 @@ function haveRpmspec() {
 }
 
 const ALL_FAMILIES = ['fedora', 'rhel', 'suse_version', 'mageia'];
+const hasRpmspec = haveRpmspec();
 
 // Evaluate the spec as the named distro family and nothing else.
 function querySpec(kind, family, version) {
+    assert.ok(
+        hasRpmspec,
+        'rpmspec is missing under CI / WEK_IN_CI — install rpm-build so per-distro spec checks do not skip silently',
+    );
     const args = [`-q`, `--${kind}`];
     for (const f of ALL_FAMILIES) {
         if (f !== family) args.push('--undefine', f);
@@ -43,7 +53,7 @@ function querySpec(kind, family, version) {
         .filter(Boolean);
 }
 
-const skip = haveRpmspec() ? false : 'rpmspec not available';
+const skip = hasRpmspec || isCiEnv() ? false : 'rpmspec not available';
 
 test('spec exists', () => {
     assert.ok(existsSync(specPath), `missing ${specPath}`);

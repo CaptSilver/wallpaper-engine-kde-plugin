@@ -229,6 +229,7 @@ jobs:
             plasma-activities-devel \
             freetype-devel \
             pulseaudio-libs-devel \
+            rpm-build \
             nodejs \
             python3
 

@@ -32,16 +32,36 @@ fi
 
 fail=0
 
+# Extract a single CMake block from $CMAKELISTS into a variable — never pipe
+# awk directly into `grep -q` under `set -o pipefail`, because grep closes
+# stdin on the first match and kills awk with SIGPIPE (141). Strip CMake
+# comments so a `# -maxwarnings 0` note cannot satisfy the check if the flag
+# is dropped from the actual runner invocation.
+block_has_runner_maxwarnings() {
+    local start_re="$1" end_re="$2" block code_lines
+    block="$(START_RE="$start_re" END_RE="$end_re" awk '
+        $0 ~ ENVIRON["START_RE"] { on = 1 }
+        on { print; if ($0 ~ ENVIRON["END_RE"]) exit }
+    ' "$CMAKELISTS")"
+    [[ -n "$block" ]] || return 1
+    code_lines="$(grep -vE '^[[:space:]]*#' <<<"$block" || true)"
+    grep -qE '\$\{QML_TEST_RUNNER\}.*-maxwarnings[[:space:]]+0([[:space:]"]|$)' <<<"$code_lines"
+}
+
 # Structural check: both real invocations must carry the flag. On its own
 # this would pass on a source-text match that never reaches the runner (a
 # typo'd COMMAND list, say), so it's paired below with actually driving the
 # resolved, live tst_qml command against a budget-exhausting fixture.
-if ! awk '/add_custom_target\(qmlcov/,/USES_TERMINAL/' "$CMAKELISTS" | grep -q -- '-maxwarnings 0'; then
+if ! block_has_runner_maxwarnings \
+        '^[[:space:]]*add_custom_target\(qmlcov([[:space:])]|$)' \
+        '^[[:space:]]*USES_TERMINAL([[:space:])]|$)'; then
     echo "FAIL: qmlcov custom target's QML test runner invocation is missing -maxwarnings 0"
     fail=1
 fi
 
-if ! awk '/add_test\(NAME tst_qml/,/WORKING_DIRECTORY/' "$CMAKELISTS" | grep -q -- '-maxwarnings 0'; then
+if ! block_has_runner_maxwarnings \
+        '^[[:space:]]*add_test\(NAME[[:space:]]+tst_qml([[:space:])]|$)' \
+        '^[[:space:]]*WORKING_DIRECTORY([[:space:])]|$)'; then
     echo "FAIL: tst_qml add_test's COMMAND is missing -maxwarnings 0"
     fail=1
 fi

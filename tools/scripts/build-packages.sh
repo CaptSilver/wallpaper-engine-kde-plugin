@@ -245,8 +245,17 @@ bootstrap_fedora() {
     ok "qmltestrunner-qt6 linked (system Qt6 runner for QML tests)"
 }
 
+RPM_TOPDIR=""
+cleanup_rpm_topdir() {
+    if [[ -n "${RPM_TOPDIR:-}" ]]; then
+        rm -rf "$RPM_TOPDIR"
+        RPM_TOPDIR=""
+    fi
+}
+
 build_fedora() {
-    step "Build RPM in fedora distrobox (_topdir=/tmp/rpmbuild — tmpfs)"
+    local top="$REPO_ROOT/build/rpmbuild"
+    step "Build RPM in fedora distrobox (_topdir=$top)"
     [[ -f src/backend_scene/CMakeLists.txt ]] \
         || fail "src/backend_scene missing — run 'git submodule update --init --recursive' first"
 
@@ -256,28 +265,45 @@ build_fedora() {
     # fails before the container starts.
     [[ -z "${WEK_RPM_RELEASE:-}" || "$WEK_RPM_RELEASE" =~ ^[1-9][0-9]*$ ]] \
         || fail "WEK_RPM_RELEASE must be a positive integer, got '$WEK_RPM_RELEASE'"
+
+    # Keep _topdir on disk under the git-ignored build/ tree (not /tmp, which is
+    # tmpfs / RAM) and clean it on every exit path — normal completion, build or
+    # copy failure, or Ctrl-C — so BUILD/BUILDROOT and stale SRPMs never linger.
+    RPM_TOPDIR="$top"
+    trap cleanup_rpm_topdir EXIT
+    trap 'cleanup_rpm_topdir; exit 130' INT
+    trap 'cleanup_rpm_topdir; exit 143' TERM
+
     distrobox enter "$FEDORA_BOX" -- bash -lc "
         set -euo pipefail
-        TOP=/tmp/rpmbuild
-        mkdir -p \$TOP/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-        rm -f \$TOP/RPMS/x86_64/wallpaper-engine-kde-plugin-qt6-*.rpm
+        TOP='$top'
+        # Wipe any leftover tree (e.g. after a SIGKILL) so stale SRPMs or
+        # binary RPMs from an earlier commit can never be picked up.
+        rm -rf \"\$TOP\"
+        mkdir -p \"\$TOP\"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
         cd '$REPO_ROOT'
-        tools/scripts/make-srpm.sh --outdir \$TOP/SRPMS ${WEK_RPM_RELEASE:+--release $WEK_RPM_RELEASE}
+        tools/scripts/make-srpm.sh --outdir \"\$TOP/SRPMS\" ${WEK_RPM_RELEASE:+--release $WEK_RPM_RELEASE}
+        shopt -s nullglob
+        srpms=(\"\$TOP\"/SRPMS/wallpaper-engine-kde-plugin-qt6-*.src.rpm)
+        shopt -u nullglob
+        if [[ \${#srpms[@]} -ne 1 ]]; then
+            echo \"build_fedora: expected exactly one .src.rpm in \$TOP/SRPMS, found \${#srpms[@]}\" >&2
+            exit 1
+        fi
         rpmbuild \\
-            --define='_topdir '\$TOP \\
-            --rebuild \$TOP/SRPMS/wallpaper-engine-kde-plugin-qt6-*.src.rpm
+            --define='_topdir '\"\$TOP\" \\
+            --rebuild \"\${srpms[0]}\"
     " || fail "rpmbuild failed"
 
     step "Copy RPM to \$HOME"
     distrobox enter "$FEDORA_BOX" -- bash -lc "
         set -euo pipefail
         rm -f \$HOME/wallpaper-engine-kde-plugin-qt6-*.rpm
-        cp -v /tmp/rpmbuild/RPMS/x86_64/wallpaper-engine-kde-plugin-qt6-*.rpm \$HOME/
+        cp -v '$top'/RPMS/x86_64/wallpaper-engine-kde-plugin-qt6-*.rpm \$HOME/
     " || fail "RPM copy failed"
 
-    # Free the tmpfs space — _topdir's BUILD/BUILDROOT can be 1-2 GB.
-    rm -rf /tmp/rpmbuild
-    ok "RPMs in \$HOME, /tmp/rpmbuild cleared"
+    cleanup_rpm_topdir
+    ok "RPMs in \$HOME, $top cleared"
 }
 
 # ── Arch ──────────────────────────────────────────────────────────────────────

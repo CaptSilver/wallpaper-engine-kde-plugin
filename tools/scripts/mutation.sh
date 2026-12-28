@@ -80,8 +80,8 @@
 # Exit codes: 0=clean / 1=new survivors (a --migrate-baseline orphan, or a
 #             first-party TU built without Mull's instrumentation) / 2=arg error /
 #             77=runner or build unavailable / 78=one or more selected targets
-#             produced no report, or the submodule build's Mull frontend never
-#             read its mull.yml /
+#             produced no report, missing or empty baseline on a non-refresh run,
+#             or the submodule build's Mull frontend never read its mull.yml /
 #             79=--diff-only skipped: more than MULL_DIFF_MAX_LINES (default 400) changed
 #             lines, nothing was measured (0 disables the cap).
 set -euo pipefail
@@ -203,6 +203,26 @@ ok()   { printf '%s  ok%s  %s\n' "$GREEN" "$RESET" "$*"; }
 warn() { printf '%s  warn%s %s\n' "$YELLOW" "$RESET" "$*" >&2; }
 fail() { printf '\n%sFAIL:%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 
+# Write jq's output to $BASELINE atomically via a sibling temp file so a failed
+# or interrupted jq (Ctrl-C, oomd) never truncates $BASELINE to 0 bytes or
+# leaves a stray .tmp behind.
+_BASELINE_TMP=""
+_cleanup_baseline_tmp() {
+    if [[ -n "${_BASELINE_TMP:-}" ]]; then
+        rm -f "$_BASELINE_TMP"
+        _BASELINE_TMP=""
+    fi
+}
+write_baseline_via_jq() {
+    _BASELINE_TMP="${BASELINE}.tmp.$$"
+    if ! jq "$@" > "$_BASELINE_TMP" || [[ ! -s "$_BASELINE_TMP" ]]; then
+        _cleanup_baseline_tmp
+        fail "failed to write $BASELINE — original file left untouched"
+    fi
+    mv -f "$_BASELINE_TMP" "$BASELINE"
+    _BASELINE_TMP=""
+}
+
 # ── --migrate-baseline: backfill line_text, no Mull involved ─────────────────
 # Reads every existing entry's file+line straight out of the current working
 # tree and records the trimmed, whitespace-collapsed text found there, so the
@@ -276,7 +296,7 @@ print(s)
     }
     ORPHANS=()
     MIGRATE_TSV="$(mktemp)"
-    trap 'rm -f "$MIGRATE_TSV"' EXIT
+    trap 'rm -f "$MIGRATE_TSV"; _cleanup_baseline_tmp' EXIT
     while IFS=$'\t' read -r idx file line mutator; do
         [[ -z "$idx" ]] && continue
         if [[ ! -f "$file" ]]; then
@@ -315,7 +335,7 @@ print(s)
     # Only entries $m actually resolved get a line_text key at all -- an
     # orphan is left with no key rather than an explicit null, so it stays
     # visibly unmigrated instead of looking like a deliberate "no text" call.
-    jq --rawfile _map "$MIGRATE_TSV" '
+    write_baseline_via_jq --rawfile _map "$MIGRATE_TSV" '
       ( $_map | rtrimstr("\n") | split("\n") | map(select(length > 0) | split("\t"))
         | map({(.[0]): .[1]}) | add // {}
       ) as $m
@@ -323,7 +343,7 @@ print(s)
           to_entries
           | map(($m[(.key | tostring)]) as $t | if $t != null then (.value + {line_text: $t}) else .value end)
         )
-    ' "$BASELINE" > "$BASELINE.tmp" && mv "$BASELINE.tmp" "$BASELINE"
+    ' "$BASELINE"
     MIGRATED_N=$(jq '[.survivors[] | select(has("line_text"))] | length' "$BASELINE")
     TOTAL_N=$(jq '.survivors | length' "$BASELINE")
     if [[ ${#ORPHANS[@]} -gt 0 ]]; then
@@ -1448,10 +1468,9 @@ fi
 if [[ ! -s "$BASELINE" && "$REFRESH" != "1" ]]; then
     if (( ${#MISSING_REPORTS[@]} > 0 )); then
         warn_missing_reports
-        exit 78
     fi
-    warn "no baseline yet — run tools/scripts/mutation.sh --refresh-baseline to seed"
-    exit 0
+    warn "missing or empty baseline ($BASELINE) — run tools/scripts/mutation.sh --refresh-baseline to seed"
+    exit 78
 fi
 
 # ── Compare against the baseline: new / moved / killed ────────────────────────
@@ -1528,14 +1547,15 @@ if [[ "$REFRESH" == "1" ]]; then
     # (and so $cur's serialized size) is largest.  --slurpfile for both
     # generated values; $OLD_JSON keeps going in via the here-string below,
     # since stdin has no per-value size cap to begin with.
-    jq '
+    trap '_cleanup_baseline_tmp' EXIT
+    write_baseline_via_jq '
       (.survivors // []) as $old
       | ($old | map(select(.file as $f | ($scope[0] | index($f)) == null))) as $out_of_scope
       | . + {survivors: ($out_of_scope + $cur[0].survivors | sort_by([.file, .line, .mutator])),
              _comment: "Surviving mutants accepted as baseline. Run tools/scripts/mutation.sh --refresh-baseline to update; new entries in a non-refresh run fail the gate."}
     ' --slurpfile scope "$SCOPE_FILES_JSON" \
       --slurpfile cur "$OUT_DIR/all.json" \
-      <<<"$OLD_JSON" > "$BASELINE"
+      <<<"$OLD_JSON"
     ok "baseline refreshed (scope-safe): $BASELINE ($(jq '.survivors | length' "$BASELINE") survivors, $OLD_COUNT before)"
     exit 0
 fi

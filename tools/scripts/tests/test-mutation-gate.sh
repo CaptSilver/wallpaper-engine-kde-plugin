@@ -1402,6 +1402,80 @@ check "mutation-sweep.sh --restart removes orphan chunk dirs and prior target re
              && ! -d "$root/build/impl-mutation/mull-out/sweep" ]] && echo 0 || echo 1 )" 0 \
       "$(ls -la "$root/build/impl-mutation/mull-out" 2>&1 || true)"
 
+# Missing or empty baseline on a non-refresh run must exit 78 (unmeasurable),
+# never 0 — preflight maps rc 0 to "ok" and writes a pass marker even with
+# MUTATION_FATAL=1.
+root="$(make_root)"
+: > "$root/tests/.mull-baseline.json"
+body="$(report_json "$root" "src/FileHelper.cpp:10:cxx_gt_to_ge")"
+out="$(run_gate "$root" "$body" --target tst_filehelper --strict)"; rc=$?
+check "an empty baseline on a non-refresh run exits 78 with the --refresh-baseline hint" \
+      "" "$rc" 78 "$out" "--refresh-baseline"
+
+root="$(make_root)"
+rm -f "$root/tests/.mull-baseline.json"
+body="$(report_json "$root" "src/FileHelper.cpp:10:cxx_gt_to_ge")"
+out="$(run_gate "$root" "$body" --target tst_filehelper --strict)"; rc=$?
+check "a deleted baseline on a non-refresh run exits 78 with the --refresh-baseline hint" \
+      "" "$rc" 78 "$out" "--refresh-baseline"
+
+# --refresh-baseline must write via a sibling temp file and mv only on success:
+# redirecting jq straight to $BASELINE truncates the file to 0 bytes before jq
+# starts, so a failure or kill during jq destroys the baseline.
+REAL_JQ="$(command -v jq)"
+root="$(make_root)"
+orig_baseline='{"survivors":[{"file":"src/FileHelper.cpp","line":10,"mutator":"cxx_gt_to_ge"}]}'
+printf '%s\n' "$orig_baseline" > "$root/tests/.mull-baseline.json"
+mkdir -p "$root/fakejq"
+cat > "$root/fakejq/jq" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+    if [[ "\$a" == *"_comment"* ]]; then
+        echo "simulated jq failure during refresh" >&2
+        exit 1
+    fi
+done
+exec "$REAL_JQ" "\$@"
+EOF
+chmod +x "$root/fakejq/jq"
+body="$(report_json "$root" "src/FileHelper.cpp:10:cxx_gt_to_ge")"
+out="$( cd "$root" && PATH="$root/fakejq:$PATH" MUTATION_SKIP_BUILD=1 MULL_WORKERS=1 \
+        STUB_REPORT="$body" "$GATE" --target tst_filehelper --refresh-baseline 2>&1 )"; rc=$?
+after="$(cat "$root/tests/.mull-baseline.json")"
+tmp_left="$(compgen -G "$root/tests/.mull-baseline.json.tmp*" >/dev/null && echo yes || echo no)"
+check "a failed jq during --refresh-baseline exits non-zero" \
+      "" "$( [[ "$rc" -ne 0 ]] && echo 0 || echo 1 )" 0 "rc=$rc $out"
+check "a failed jq during --refresh-baseline leaves the existing baseline byte-identical" \
+      "" "$( [[ "$after" == "$orig_baseline" ]] && echo 0 || echo 1 )" 0 "after='$after'"
+check "a failed jq during --refresh-baseline leaves no stray .tmp file" \
+      "" "$tmp_left" no "$(ls -la "$root/tests")"
+
+# --migrate-baseline must also fail loudly if its rewriting jq fails, rather
+# than falling through `jq > tmp && mv` to print "ok migrated" and leave .tmp.
+root="$(make_root)"
+mkdir -p "$root/src" "$root/fakejq"
+printf 'if (x > 0) return 1;\n' > "$root/src/Foo.cpp"
+orig_mig='{"survivors":[{"file":"src/Foo.cpp","line":1,"mutator":"cxx_gt_to_ge"}]}'
+printf '%s\n' "$orig_mig" > "$root/tests/.mull-baseline.json"
+cat > "$root/fakejq/jq" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+    if [[ "\$a" == "--rawfile" ]]; then
+        echo "simulated jq failure during migrate" >&2
+        exit 1
+    fi
+done
+exec "$REAL_JQ" "\$@"
+EOF
+chmod +x "$root/fakejq/jq"
+out="$( cd "$root" && PATH="$root/fakejq:$PATH" "$GATE" --migrate-baseline 2>&1 )"; rc=$?
+after="$(cat "$root/tests/.mull-baseline.json")"
+tmp_left="$(compgen -G "$root/tests/.mull-baseline.json.tmp*" >/dev/null && echo yes || echo no)"
+check "a failed jq during --migrate-baseline exits non-zero instead of reporting ok" \
+      "" "$( [[ "$rc" -ne 0 ]] && ! grep -q 'migrated .* baseline entries' <<<"$out" && echo 0 || echo 1 )" 0 "rc=$rc $out"
+check "a failed jq during --migrate-baseline leaves the baseline intact and removes .tmp" \
+      "" "$( [[ "$after" == "$orig_mig" && "$tmp_left" == "no" ]] && echo 0 || echo 1 )" 0 "tmp_left=$tmp_left after='$after'"
+
 echo
 if [[ "$FAIL" -gt 0 ]]; then
     printf '%s%d passed, %d failed%s\n' "$RED" "$PASS" "$FAIL" "$RESET"

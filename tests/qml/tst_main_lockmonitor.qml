@@ -35,4 +35,69 @@ TestCase {
                   "background.ok did not recover on unlock");
         rig.destroy();
     }
+
+    function test_lockMonitorActive_keepRunningPolicyLeavesOkTrue() {
+        failOnWarning(/wallpaper is not defined/);
+        failOnWarning(/Unable to assign \[undefined\]/);
+        const rig = rigComp.createObject(tc, {
+            screenGeometry: Qt.rect(0, 0, 1920, 1080),
+            initialConfig: { ScreenSaverPolicy: 0 },
+        });
+        try {
+            tryVerify(() => rig.background() !== null, 2000);
+            const lock = _findLockMonitor(rig);
+            verify(lock !== null);
+            compare(rig.background().ok, true);
+            lock.active = true;
+            wait(50);
+            compare(rig.background().ok, true,
+                    "ScreenSaverPolicy=0 (Keep running) must not pause on lock");
+        } finally {
+            rig.destroy();
+        }
+    }
+
+    // Legacy configs saved with the removed policy value 2 (or an invalid -1)
+    // must fall back to Pause rather than silently acting like Keep running.
+    function test_lockMonitorActive_legacyPolicy2FallsBackToPause() {
+        failOnWarning(/wallpaper is not defined/);
+        failOnWarning(/Unable to assign \[undefined\]/);
+        const rig = rigComp.createObject(tc, {
+            screenGeometry: Qt.rect(0, 0, 1920, 1080),
+            initialConfig: { ScreenSaverPolicy: 2 },
+        });
+        try {
+            tryVerify(() => rig.background() !== null, 2000);
+            const lock = _findLockMonitor(rig);
+            verify(lock !== null);
+            compare(rig.background().ok, true);
+            lock.active = true;
+            tryVerify(() => rig.background().ok === false, 2000,
+                      "stored ScreenSaverPolicy=2 must pause on lock, not keep running");
+            lock.active = false;
+            tryVerify(() => rig.background().ok === true, 2000,
+                      "background.ok did not recover on unlock");
+        } finally {
+            rig.destroy();
+        }
+    }
+
+    function test_lockMonitorActive_invalidNegativePolicyFallsBackToPause() {
+        failOnWarning(/wallpaper is not defined/);
+        failOnWarning(/Unable to assign \[undefined\]/);
+        const rig = rigComp.createObject(tc, {
+            screenGeometry: Qt.rect(0, 0, 1920, 1080),
+            initialConfig: { ScreenSaverPolicy: -1 },
+        });
+        try {
+            tryVerify(() => rig.background() !== null, 2000);
+            const lock = _findLockMonitor(rig);
+            verify(lock !== null);
+            lock.active = true;
+            tryVerify(() => rig.background().ok === false, 2000,
+                      "invalid ScreenSaverPolicy=-1 must pause on lock");
+        } finally {
+            rig.destroy();
+        }
+    }
 }

@@ -129,8 +129,9 @@ Rectangle {
     // auto pause
     // ScreenSaverPolicy: 0 = Keep running (renderer keeps drawing behind the
     // lock surface), 1 = Pause (default; renderer drops GPU draw to ~zero
-    // until unlock). The lockMonitor.active gate only flips background.ok
-    // when Policy=1, so Policy=0 leaves the chain unaffected.
+    // until unlock). Any unknown or legacy value (such as 2 or -1) falls back
+    // to Pause so only an explicit Policy=0 leaves rendering active behind
+    // the lock screen.
     // playlistController.userPaused is the user-facing pause (D-Bus Pause /
     // Toggle, global shortcut). It sits in the same gate as the automatic
     // sources so resuming from it can't start drawing while a fullscreen
@@ -139,7 +140,7 @@ Rectangle {
                        && !windowModel.reqPause && !powerSource.reqPause
                        && !ttyMonitor.sleeping
                        && !(lockMonitor.active
-                            && wallpaper.configuration.ScreenSaverPolicy === 1)
+                            && wallpaper.configuration.ScreenSaverPolicy !== 0)
 
     // detect TTY switch and pause wallpaper(s)
     TTYSwitchMonitor {

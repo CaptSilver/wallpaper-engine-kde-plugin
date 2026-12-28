@@ -36,7 +36,12 @@ Flickable {
 
     property alias cfg_PauseOnBatPower: chkbox_pauseOnBatPower.checked
     property alias cfg_PauseBatPercent: spin_pauseBatPercent.value
-    property alias cfg_ScreenSaverPolicy: cbScreenSaverPolicy.currentIndex
+    // Default 1 (Pause) matches plugin/contents/config/main.xml. Stored as a
+    // plain int rather than aliasing cbScreenSaverPolicy.currentIndex so a
+    // legacy/unknown stored value (such as 2 or -1) isn't clamped by ComboBox
+    // into 0 ("Keep running") before normalization maps it back to Pause.
+    property int cfg_ScreenSaverPolicy: 1
+    onCfg_ScreenSaverPolicyChanged: cbScreenSaverPolicy.syncFromConfig()
     property alias cfg_HdrOutput: ckbox_hdrOutput.checked
     property alias cfg_SystemAudioCapture: ckbox_systemAudioCapture.checked
     // Color drawn behind the wallpaper. Visible as letterbox/pillarbox
@@ -143,13 +148,23 @@ Flickable {
                 actor: ComboBox {
                     id: cbScreenSaverPolicy
                     model: [
-                        { text: i18nc("@item:inlistbox screensaver policy", "Keep running"),                              value: 0 },
-                        { text: i18nc("@item:inlistbox screensaver policy", "Pause (recommended)"),                       value: 1 },
-                        { text: i18nc("@item:inlistbox screensaver policy", "Load alternate wallpaper (coming soon)"),    value: 2, enabled: false },
+                        { text: i18nc("@item:inlistbox screensaver policy", "Keep running"),        value: 0 },
+                        { text: i18nc("@item:inlistbox screensaver policy", "Pause (recommended)"), value: 1 },
                     ]
                     textRole: "text"
+                    function syncFromConfig() {
+                        const idx = Common.cbIndexOfValue(this, cfg_ScreenSaverPolicy);
+                        if (idx >= 0) {
+                            currentIndex = idx;
+                        } else {
+                            // Map unknown or legacy stored values (e.g. 2 or -1)
+                            // to Pause (1) so Apply persists a valid policy.
+                            currentIndex = Common.cbIndexOfValue(this, 1);
+                            cfg_ScreenSaverPolicy = 1;
+                        }
+                    }
                     onActivated: cfg_ScreenSaverPolicy = Common.cbCurrentValue(this)
-                    Component.onCompleted: currentIndex = Common.cbIndexOfValue(this, cfg_ScreenSaverPolicy)
+                    Component.onCompleted: syncFromConfig()
                 }
                 contentBottom: ColumnLayout {
                     Text {

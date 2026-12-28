@@ -354,6 +354,104 @@ TestCase {
         compare(cfg.cfg_MsaaMode, 2);
     }
 
+    function _findScreenSaverCombo(root) {
+        const seen = new Set();
+        function walk(node) {
+            if (!node || seen.has(node)) return null;
+            seen.add(node);
+            if (node.model && typeof node.model.length === "number"
+                && node.model.length > 0
+                && node.model[0] && node.model[0].value === 0
+                && typeof node.model[0].text === "string"
+                && node.model[0].text.indexOf("Keep running") !== -1) {
+                return node;
+            }
+            const next = [];
+            if (node.contentItem) next.push(node.contentItem);
+            if (node.children) {
+                for (let i = 0; i < node.children.length; ++i) next.push(node.children[i]);
+            }
+            if (node.data) {
+                for (let i = 0; i < node.data.length; ++i) next.push(node.data[i]);
+            }
+            for (const c of next) {
+                const hit = walk(c);
+                if (hit) return hit;
+            }
+            return null;
+        }
+        return walk(root);
+    }
+
+    function test_screenSaverPolicyCombo_onlyOffersImplementedPolicies() {
+        verify(cfg !== null);
+        const cb = _findScreenSaverCombo(cfg);
+        verify(cb !== null, "ScreenSaverPolicy ComboBox not found in SettingPage");
+        const values = [];
+        for (let i = 0; i < cb.model.length; ++i)
+            values.push(cb.model[i].value);
+        compare(values, [0, 1],
+                "ScreenSaverPolicy combo must only list implemented policies (0=Keep running, 1=Pause)");
+    }
+
+    function test_screenSaverPolicy_legacyValueNormalizesToPauseOnLoad() {
+        const comp = Qt.createComponent("../../plugin/contents/ui/config.qml");
+        compare(comp.status, Component.Ready, comp.errorString());
+
+        // Stored value 2 (removed placeholder) must normalize to Pause (1)
+        // rather than selecting an invalid index or writing -1 into config.
+        const cfg2 = comp.createObject(configHost, { cfg_ScreenSaverPolicy: 2 });
+        verify(cfg2 !== null);
+        try {
+            const cb2 = _findScreenSaverCombo(cfg2);
+            verify(cb2 !== null);
+            compare(cfg2.cfg_ScreenSaverPolicy, 1,
+                    "legacy ScreenSaverPolicy=2 must normalize to 1 (Pause)");
+            compare(cb2.currentIndex, 1,
+                    "combo must display the Pause entry for legacy value 2");
+        } finally {
+            cfg2.destroy();
+        }
+
+        // Stored -1 (from an out-of-range lookup) must also normalize to Pause.
+        const cfgNeg = comp.createObject(configHost, { cfg_ScreenSaverPolicy: -1 });
+        verify(cfgNeg !== null);
+        try {
+            const cbNeg = _findScreenSaverCombo(cfgNeg);
+            verify(cbNeg !== null);
+            compare(cfgNeg.cfg_ScreenSaverPolicy, 1,
+                    "invalid ScreenSaverPolicy=-1 must normalize to 1 (Pause)");
+            compare(cbNeg.currentIndex, 1,
+                    "combo must display the Pause entry for invalid value -1");
+        } finally {
+            cfgNeg.destroy();
+        }
+
+        // Valid stored 0 (Keep running) must stay 0; writing a legacy 2 later
+        // must normalize back to Pause (1), and activating index 0 must write 0.
+        const cfg0 = comp.createObject(configHost, { cfg_ScreenSaverPolicy: 0 });
+        verify(cfg0 !== null);
+        try {
+            const cb0 = _findScreenSaverCombo(cfg0);
+            verify(cb0 !== null);
+            compare(cfg0.cfg_ScreenSaverPolicy, 0,
+                    "valid ScreenSaverPolicy=0 must remain 0 (Keep running)");
+            compare(cb0.currentIndex, 0,
+                    "combo must display Keep running for value 0");
+            cfg0.cfg_ScreenSaverPolicy = 2;
+            compare(cfg0.cfg_ScreenSaverPolicy, 1,
+                    "post-load assignment of legacy value 2 must normalize to 1 (Pause)");
+            compare(cb0.currentIndex, 1,
+                    "combo must switch to Pause after normalizing value 2");
+            cb0.currentIndex = 0;
+            cb0.activated(0);
+            compare(cfg0.cfg_ScreenSaverPolicy, 0,
+                    "selecting Keep running in the combo must write 0 to cfg_ScreenSaverPolicy");
+        } finally {
+            cfg0.destroy();
+        }
+    }
+
     function test_iconSizesPropertyRemoved() {
         compare(cfg.iconSizes, undefined,
             "config.qml's dead PlasmaCore.Units probe (iconSizes) should be deleted, "

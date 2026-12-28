@@ -72,7 +72,9 @@ Item{
             if (videoItem.parent
                 && typeof videoItem.parent.loadInfoShow === "function") {
                 videoItem.parent.loadInfoShow(
-                    "Video failed to load: " + (errorString || ("error " + error)));
+                    i18nc("@info:status video load failure, %1=reason",
+                          "Video failed to load: %1",
+                          errorString || i18nc("@info:status video error code, %1=code", "error %1", error)));
             }
         }
         // The other three backends emit a real first-frame signal; main.qml

@@ -572,7 +572,7 @@ Rectangle {
               && !loadingHintDelay.running
               && background.source
               && background.nowBackend !== "InfoShow"
-        text: "Loading wallpaper…"
+        text: i18nc("@info:status wallpaper loading hint", "Loading wallpaper…")
         color: "#cccccc"
         font.pixelSize: 18
         opacity: 0.0
@@ -690,7 +690,9 @@ Rectangle {
                     // (e.g. an unset required property). Route through InfoShow
                     // rather than treating null as a successful load.
                     if (url !== "backend/InfoShow.qml")
-                        this.loadInfoShow(com.errorString() || "backend creation failed");
+                        this.loadInfoShow(com.errorString()
+                            || i18nc("@info:status backend creation failed",
+                                     "Backend creation failed."));
                     else
                         this.dropOutgoing();
                     return;
@@ -745,15 +747,11 @@ Rectangle {
             if (!wallpaper.configuration.SteamLibraryPath) {
                 backendLoader.loadInfoShow(
                     i18nc("@info:status recovery copy first-run missing steam library",
-                          "Open the wallpaper settings (right-click the desktop → "
-                          + "Configure Desktop and Wallpaper… → Wallpapers tab → "
-                          + "Library) to pick your Steam library folder, then "
-                          + "choose a Wallpaper Engine wallpaper."));
+                          "Open the wallpaper settings (right-click the desktop → Configure Desktop and Wallpaper… → Wallpapers tab → Library) to pick your Steam library folder, then choose a Wallpaper Engine wallpaper."));
             } else {
                 backendLoader.loadInfoShow(
                     i18nc("@info:status recovery copy no wallpaper selected",
-                          "No wallpaper selected. Open the wallpaper settings "
-                          + "and pick one from the Wallpapers or Videos tab."));
+                          "No wallpaper selected. Open the wallpaper settings and pick one from the Wallpapers or Videos tab."));
             }
             return;
         }
@@ -800,16 +798,11 @@ Rectangle {
                 if (background.wallpaperType === "application") {
                     backendLoader.loadInfoShow(
                         i18nc("@info:status recovery copy application wallpaper unsupported",
-                              "Application wallpapers ship a native Windows .exe "
-                              + "host and cannot be rendered by this Linux plugin. "
-                              + "Pick a Scene, Web, or Video wallpaper instead."));
+                              "Application wallpapers ship a native Windows .exe host and cannot be rendered by this Linux plugin. Pick a Scene, Web, or Video wallpaper instead."));
                 } else if (background.wallpaperType === "preset") {
                     backendLoader.loadInfoShow(
                         i18nc("@info:status recovery copy preset wallpaper not standalone",
-                              "Preset wallpapers are configuration overlays on "
-                              + "another workshop entry; they are not standalone. "
-                              + "Open the Workshop page (button below) for the "
-                              + "source wallpaper."));
+                              "Preset wallpapers are configuration overlays on another workshop entry; they are not standalone. Open the Workshop page (button below) for the source wallpaper."));
                 } else {
                     backendLoader.loadInfoShow(
                         i18nc("@info:status recovery copy unsupported wallpaper type, %1=type",

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: wallpaper-engine-kde-plugin\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-24 03:06-0500\n"
+"POT-Creation-Date: 2026-12-23 02:44-0600\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,40 +18,78 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
-#: ../plugin/contents/ui/backend/InfoShow.qml:52
+#: ../plugin/contents/ui/backend/InfoShow.qml:47
 #, kde-format
 msgctxt "@info wallpaper load failure heading"
 msgid "Wallpaper failed to load"
 msgstr ""
 
-#: ../plugin/contents/ui/backend/InfoShow.qml:74
+#: ../plugin/contents/ui/backend/InfoShow.qml:69
 #, kde-format
 msgctxt "@label workshop id row"
 msgid "Workshop ID:"
 msgstr ""
 
-#: ../plugin/contents/ui/backend/InfoShow.qml:81
+#: ../plugin/contents/ui/backend/InfoShow.qml:76
 #, kde-format
 msgctxt "@label wallpaper type row"
 msgid "Type:"
 msgstr ""
 
-#: ../plugin/contents/ui/backend/InfoShow.qml:94
+#: ../plugin/contents/ui/backend/InfoShow.qml:89
 #, kde-format
 msgctxt "@action:button copy workshop id to clipboard"
 msgid "Copy ID"
 msgstr ""
 
-#: ../plugin/contents/ui/backend/InfoShow.qml:99
+#: ../plugin/contents/ui/backend/InfoShow.qml:94
 #, kde-format
 msgctxt "@action:button open wallpaper workshop page"
 msgid "Open Workshop"
 msgstr ""
 
-#: ../plugin/contents/ui/backend/InfoShow.qml:105
+#: ../plugin/contents/ui/backend/InfoShow.qml:100
 #, kde-format
 msgctxt "@action:button open wallpaper folder in file manager"
 msgid "Open Folder"
+msgstr ""
+
+#: ../plugin/contents/ui/backend/QtMultimedia.qml:77
+#, kde-format
+msgctxt "@info:status video error code, %1=code"
+msgid "error %1"
+msgstr ""
+
+#: ../plugin/contents/ui/backend/QtMultimedia.qml:76
+#, kde-format
+msgctxt "@info:status video load failure, %1=reason"
+msgid "Video failed to load: %1"
+msgstr ""
+
+#: ../plugin/contents/ui/backend/Scene.qml:229
+#, kde-format
+msgctxt "@info:status scene load timeout"
+msgid ""
+"The scene produced no frame within 20 seconds. It may be corrupt, or use "
+"features this renderer does not support."
+msgstr ""
+
+#: ../plugin/contents/ui/backend/Mpv.qml:99
+#, kde-format
+msgctxt "@info:status mpv load failure, %1=reason"
+msgid "MPV could not load this video: %1"
+msgstr ""
+
+#: ../plugin/contents/ui/backend/Mpv.qml:113
+#, kde-format
+msgctxt "@info:status mpv load timeout"
+msgid "MPV produced no frame within 15s."
+msgstr ""
+
+#: ../plugin/contents/ui/backend/QtWebView.qml:376
+#, kde-format
+msgctxt "@info:status web wallpaper load failure, %1=reason"
+msgid "Web wallpaper failed to load: %1"
 msgstr ""
 
 #: ../plugin/contents/ui/components/ColorButton.qml:61
@@ -81,28 +119,28 @@ msgstr ""
 
 #: ../plugin/contents/ui/components/AddToPlaylistMenu.qml:58
 #: ../plugin/contents/ui/page/PlaylistsPage.qml:554
-#: ../plugin/contents/ui/page/WallpaperPage.qml:435
+#: ../plugin/contents/ui/page/WallpaperPage.qml:436
 #, kde-format
 msgctxt "@info:placeholder playlist name input"
 msgid "Playlist name"
 msgstr ""
 
 #: ../plugin/contents/ui/components/WallpaperGrid.qml:83
-#: ../plugin/contents/ui/page/WallpaperPage.qml:643
+#: ../plugin/contents/ui/page/WallpaperPage.qml:650
 #, kde-format
 msgctxt "@info:tooltip remove wallpaper from favorites"
 msgid "Remove from favorites"
 msgstr ""
 
 #: ../plugin/contents/ui/components/WallpaperGrid.qml:83
-#: ../plugin/contents/ui/page/WallpaperPage.qml:644
+#: ../plugin/contents/ui/page/WallpaperPage.qml:651
 #, kde-format
 msgctxt "@info:tooltip add wallpaper to favorites"
 msgid "Add to favorites"
 msgstr ""
 
 #: ../plugin/contents/ui/components/WallpaperGrid.qml:91
-#: ../plugin/contents/ui/page/WallpaperPage.qml:649
+#: ../plugin/contents/ui/page/WallpaperPage.qml:656
 #, kde-format
 msgctxt "@info:tooltip open workshop link in browser"
 msgid "Open Workshop Link"
@@ -123,550 +161,6 @@ msgstr ""
 #, kde-format
 msgctxt "@info badge unsupported preset wallpaper"
 msgid "Preset (unsupported)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:62
-#, kde-format
-msgctxt "@title:group settings section common options"
-msgid "Common Option"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:68
-#, kde-format
-msgctxt "@label playback pause setting"
-msgid "Pause"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:75
-#, kde-format
-msgctxt "@item:inlistbox pause mode"
-msgid "Focus or Maximized Window"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:79
-#, kde-format
-msgctxt "@item:inlistbox pause mode"
-msgid "Focus Window"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:83
-#, kde-format
-msgctxt "@item:inlistbox pause mode"
-msgid "Maximized Window"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:87
-#, kde-format
-msgctxt "@item:inlistbox pause mode"
-msgid "FullScreen"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:91
-#, kde-format
-msgctxt "@item:inlistbox pause mode"
-msgid "Any Window"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:95
-#, kde-format
-msgctxt "@item:inlistbox pause mode"
-msgid "Never"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:107
-#, kde-format
-msgctxt "@info pause mode help text"
-msgid "Automatically pauses playback if any/focus/maximized window detected"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:113
-#, kde-format
-msgctxt "@label settings option"
-msgid "Only check window on current screen"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:120
-#, kde-format
-msgctxt "@label settings option"
-msgid "Pause if PC is on battery power"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:127
-#, kde-format
-msgctxt "@label settings option"
-msgid "Pause if battery level is below"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:137
-#, kde-format
-msgctxt "@label settings option"
-msgid "When screen is locked"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:143
-#, kde-format
-msgctxt "@item:inlistbox screensaver policy"
-msgid "Keep running"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:144
-#, kde-format
-msgctxt "@item:inlistbox screensaver policy"
-msgid "Pause (recommended)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:145
-#, kde-format
-msgctxt "@item:inlistbox screensaver policy"
-msgid "Load alternate wallpaper (coming soon)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:155
-#, kde-format
-msgctxt "@info screensaver policy help text"
-msgid ""
-"Lock-screen state is session-wide on Plasma; every screen pauses together. "
-"There is no per-screen lock policy."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:161
-#, kde-format
-msgctxt "@label settings option"
-msgid "Render resolution"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:167
-#, kde-format
-msgctxt "@item:inlistbox render resolution"
-msgid "Native (100%)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:168
-#, kde-format
-msgctxt "@item:inlistbox render resolution"
-msgid "75%"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:169
-#, kde-format
-msgctxt "@item:inlistbox render resolution"
-msgid "50%"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:170
-#, kde-format
-msgctxt "@item:inlistbox render resolution"
-msgid "25%"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:180
-#, kde-format
-msgctxt "@info render resolution help text"
-msgid ""
-"Draws the wallpaper smaller and lets the desktop scale it up. Almost all of "
-"a scene's cost is per-pixel, so 50% is roughly a quarter of the GPU work — "
-"the largest saving available on a heavy wallpaper, at the price of a softer "
-"picture. Changing this reloads the wallpaper."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:186
-#, kde-format
-msgctxt "@label settings option"
-msgid "Anti-aliasing"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:192
-#, kde-format
-msgctxt "@item:inlistbox anti-aliasing"
-msgid "Automatic (recommended)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:193
-#, kde-format
-msgctxt "@item:inlistbox anti-aliasing"
-msgid "Off"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:194
-#, kde-format
-msgctxt "@item:inlistbox anti-aliasing"
-msgid "2x"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:195
-#, kde-format
-msgctxt "@item:inlistbox anti-aliasing"
-msgid "4x"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:205
-#, kde-format
-msgctxt "@info anti-aliasing help text"
-msgid ""
-"Smooths edges on thin, bright shapes like rain streaks and sparks. Its cost "
-"is paid once per layer a wallpaper draws, so a busy scene on a large screen "
-"pays it hundreds of times per frame. Automatic lowers it as the screen gets "
-"larger and as more screens run wallpapers; pick a value yourself to override "
-"that. Changing this reloads the wallpaper."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:211
-#, kde-format
-msgctxt "@label settings option"
-msgid "Display"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:218
-#: ../plugin/contents/ui/page/WallpaperPage.qml:917
-#, kde-format
-msgctxt "@item:inlistbox display mode"
-msgid "Keep Aspect Ratio"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:222
-#: ../plugin/contents/ui/page/WallpaperPage.qml:921
-#, kde-format
-msgctxt "@item:inlistbox display mode"
-msgid "Scale and Crop"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:226
-#: ../plugin/contents/ui/page/WallpaperPage.qml:925
-#, kde-format
-msgctxt "@item:inlistbox display mode"
-msgid "Scale to Fill"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:240
-#, kde-format
-msgctxt "@label settings option"
-msgid "Background Color"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:251
-#, kde-format
-msgctxt "@action:button reset background color"
-msgid "Reset"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:263
-#, kde-format
-msgctxt "@info background color help text"
-msgid ""
-"Color drawn in the letterbox/pillarbox bars when the wallpaper's aspect "
-"ratio doesn't match the screen."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:270
-#, kde-format
-msgctxt "@label settings option"
-msgid "Resume Time"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:282
-#, kde-format
-msgctxt "@label suffix milliseconds, with leading space"
-msgid " ms"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:289
-#, kde-format
-msgctxt "@info resume time help text"
-msgid "Time to wait to resume playback from pause"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:294
-#, kde-format
-msgctxt "@label settings option"
-msgid "Randomize Timer"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:304
-#, kde-format
-msgctxt "@info randomize timer help text"
-msgid ""
-"Equivalent to activating the built-in 'Filtered Library' playlist. Cycles "
-"through wallpapers passing the filter chips on the Wallpapers page."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:312
-#, kde-format
-msgctxt "@label prefix for randomize-every spinner, with trailing space"
-msgid "Randomize every "
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:322
-#, kde-format
-msgctxt "@label suffix minutes, with leading space"
-msgid " min"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:330
-#, kde-format
-msgctxt "@label settings option"
-msgid "Skip randomizing while wallpaper is paused  "
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:341
-#, kde-format
-msgctxt "@label settings option"
-msgid "Notify on playlist advance"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:351
-#, kde-format
-msgctxt "@info playlist notify help text"
-msgid ""
-"Show a tray notification when the playlist advances to a new wallpaper. Off "
-"by default — enable if you want to confirm which wallpaper just appeared."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:358
-#, kde-format
-msgctxt "@label settings option"
-msgid "Playback Speed"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:373
-#, kde-format
-msgctxt "@label settings option"
-msgid "Mute Audio"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:383
-#, kde-format
-msgctxt "@label settings option"
-msgid "Volume"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:405
-#, kde-format
-msgctxt "@label settings option"
-msgid "System Audio Capture"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:414
-#, kde-format
-msgctxt "@info system audio capture help text"
-msgid ""
-"When enabled, audio-reactive wallpapers respond to all system audio (music, "
-"videos, games). When disabled, only the wallpaper's own background music is "
-"used."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:426
-#, kde-format
-msgctxt "@label settings option"
-msgid "Mouse Input"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:435
-#, kde-format
-msgctxt "@label settings option"
-msgid "Animated Preview"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:453
-#, kde-format
-msgctxt "@info reduced motion hint banner"
-msgid ""
-"Reduced motion is enabled system-wide. Consider disabling Animated Preview "
-"for less motion in this plugin."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:461
-#, kde-format
-msgctxt "@title:group settings section video options"
-msgid "Video Option"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:467
-#, kde-format
-msgctxt "@label settings option"
-msgid "Video Backend"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:473
-#, kde-format
-msgctxt "@item:inlistbox video backend"
-msgid "QtMultimedia"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:478
-#, kde-format
-msgctxt "@item:inlistbox video backend"
-msgid "Mpv"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:490
-#, kde-format
-msgctxt "@label settings option"
-msgid "Show Mpv Stats"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:502
-#, kde-format
-msgctxt "@title:group settings section scene options"
-msgid "Scene Option"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:509
-#, kde-format
-msgctxt "@label settings option frames per second"
-msgid "Fps"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:531
-#, kde-format
-msgctxt "@info fps preset help text"
-msgid "Low: 10, Medium: 15, High: 25, Ultra High: 30"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:537
-#, kde-format
-msgctxt "@label settings option swapchain present mode"
-msgid "Present mode"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:546
-#, kde-format
-msgctxt "@item present mode auto"
-msgid "Auto (recommended)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:547
-#, kde-format
-msgctxt "@item present mode fifo"
-msgid "Strict vsync (FIFO)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:548
-#, kde-format
-msgctxt "@item present mode fifo relaxed"
-msgid "Relaxed vsync (FIFO_RELAXED)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:549
-#, kde-format
-msgctxt "@item present mode mailbox"
-msgid "Unthrottled (MAILBOX)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:550
-#, kde-format
-msgctxt "@item present mode immediate"
-msgid "Immediate (no vsync)"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:558
-#, kde-format
-msgctxt "@info present mode help text"
-msgid "Auto picks based on Fps vs the monitor's refresh rate. "
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:568
-#, kde-format
-msgctxt "@label settings option HDR output"
-msgid "HDR Output"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:577
-#, kde-format
-msgctxt "@info HDR output help text"
-msgid ""
-"Pass HDR colors to the compositor without tonemapping. Requires Plasma HDR "
-"support."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:584
-#, kde-format
-msgctxt "@label settings option cache disk quota"
-msgid "Cache disk quota"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:596
-#: ../plugin/contents/ui/page/SettingPage.qml:599
-#, kde-format
-msgid "Unlimited"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:603
-#, kde-format
-msgid ""
-"Cache quota in MB; 0 = unlimited. Renderer + thumbnail caches are auto-"
-"evicted LRU when this is exceeded."
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:606
-#, kde-format
-msgid "Run cache GC now"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:627
-#, kde-format
-msgid "Last GC: %1 MB freed"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:635
-#, kde-format
-msgctxt "@label settings option shader cache"
-msgid "Shader cache"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:645
-#, kde-format
-msgctxt "@info shader cache size placeholder while loading"
-msgid "? MB"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:664
-#, kde-format
-msgctxt "@action:button show shader cache"
-msgid "Show"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:665
-#, kde-format
-msgctxt "@info:tooltip show shader cache"
-msgid "Show in file manager"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:672
-#, kde-format
-msgctxt "@action:button clear shader cache"
-msgid "Clear"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:673
-#, kde-format
-msgctxt "@info:tooltip clear shader cache"
-msgid "Delete cached compiled shaders"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:684
-#, kde-format
-msgctxt "@info shader cache path - size, %1=path, %2=size"
-msgid "%1 - %2"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:686
-#, kde-format
-msgctxt "@info shader cache not available"
-msgid "Not available"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:702
-#, kde-format
-msgctxt "@title:window clear shader cache confirmation"
-msgid "Clear shader cache"
-msgstr ""
-
-#: ../plugin/contents/ui/page/SettingPage.qml:707
-#, kde-format
-msgctxt "@info confirmation message for clearing shader cache"
-msgid ""
-"Delete all cached compiled shaders? They will be regenerated on the next "
-"wallpaper load (first frame may be slower)."
 msgstr ""
 
 #: ../plugin/contents/ui/page/AboutPage.qml:43
@@ -804,19 +298,25 @@ msgctxt "@label about page section diagnostic bundle"
 msgid "Diagnostic bundle"
 msgstr ""
 
-#: ../plugin/contents/ui/page/AboutPage.qml:207
+#: ../plugin/contents/ui/page/AboutPage.qml:210
 #, kde-format
 msgctxt "@action:button save diagnostic bundle"
 msgid "Save diagnostic bundle..."
 msgstr ""
 
-#: ../plugin/contents/ui/page/AboutPage.qml:220
+#: ../plugin/contents/ui/page/AboutPage.qml:214
+#, kde-format
+msgctxt "@info diagnostic bundle is being collected"
+msgid "Collecting diagnostics..."
+msgstr ""
+
+#: ../plugin/contents/ui/page/AboutPage.qml:236
 #, kde-format
 msgctxt "@info diagnostic bundle creation failed, %1=reason"
 msgid "Could not create bundle: %1"
 msgstr ""
 
-#: ../plugin/contents/ui/page/AboutPage.qml:230
+#: ../plugin/contents/ui/page/AboutPage.qml:245
 #, kde-format
 msgctxt "@info diagnostic bundle help text"
 msgid ""
@@ -825,19 +325,19 @@ msgid ""
 "to &lt;HOME&gt; before saving; review the bundle before posting publicly."
 msgstr ""
 
-#: ../plugin/contents/ui/page/AboutPage.qml:249
+#: ../plugin/contents/ui/page/AboutPage.qml:264
 #, kde-format
 msgctxt "@label about page section lib checking"
 msgid "Lib Checking"
 msgstr ""
 
-#: ../plugin/contents/ui/page/AboutPage.qml:261
+#: ../plugin/contents/ui/page/AboutPage.qml:276
 #, kde-format
 msgctxt "@item lib checking row qtwebchannel"
 msgid "qtwebchannel (qml) (for web)"
 msgstr ""
 
-#: ../plugin/contents/ui/page/AboutPage.qml:265
+#: ../plugin/contents/ui/page/AboutPage.qml:280
 #, kde-format
 msgctxt "@item lib checking row plugin lib"
 msgid "plugin lib (for scene,mpv)"
@@ -1212,13 +712,13 @@ msgctxt "@title:window steam library folder picker"
 msgid "Select steamlibrary folder"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:430
+#: ../plugin/contents/ui/page/WallpaperPage.qml:431
 #, kde-format
 msgctxt "@title:window save filter as playlist"
 msgid "Save filter as playlist"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:563
+#: ../plugin/contents/ui/page/WallpaperPage.qml:564
 #, kde-format
 msgctxt "@info pre-apply warning unsupported application wallpaper"
 msgid ""
@@ -1226,7 +726,7 @@ msgid ""
 "rendered by this plugin. Apply will fail."
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:564
+#: ../plugin/contents/ui/page/WallpaperPage.qml:565
 #, kde-format
 msgctxt "@info pre-apply warning unsupported preset wallpaper"
 msgid ""
@@ -1234,97 +734,118 @@ msgid ""
 "and cannot be rendered by this plugin. Apply will fail."
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:655
+#: ../plugin/contents/ui/page/WallpaperPage.qml:662
 #, kde-format
 msgctxt "@info:tooltip open wallpaper containing folder"
 msgid "Open Containing Folder"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:882
+#: ../plugin/contents/ui/page/WallpaperPage.qml:884
 #, kde-format
 msgctxt "@title:group per-wallpaper options panel"
 msgid "Option"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:893
+#: ../plugin/contents/ui/page/WallpaperPage.qml:895
 #, kde-format
 msgctxt "@action:button reset per-wallpaper options"
 msgid "Reset"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:911
+#: ../plugin/contents/ui/page/WallpaperPage.qml:913
 #, kde-format
 msgctxt "@label per-wallpaper display option"
 msgid "Display"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:938
+#: ../plugin/contents/ui/page/WallpaperPage.qml:919
+#: ../plugin/contents/ui/page/SettingPage.qml:251
+#, kde-format
+msgctxt "@item:inlistbox display mode"
+msgid "Keep Aspect Ratio"
+msgstr ""
+
+#: ../plugin/contents/ui/page/WallpaperPage.qml:923
+#: ../plugin/contents/ui/page/SettingPage.qml:255
+#, kde-format
+msgctxt "@item:inlistbox display mode"
+msgid "Scale and Crop"
+msgstr ""
+
+#: ../plugin/contents/ui/page/WallpaperPage.qml:927
+#: ../plugin/contents/ui/page/SettingPage.qml:259
+#, kde-format
+msgctxt "@item:inlistbox display mode"
+msgid "Scale to Fill"
+msgstr ""
+
+#: ../plugin/contents/ui/page/WallpaperPage.qml:940
 #, kde-format
 msgctxt "@label per-wallpaper background color option"
 msgid "Background Color"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:946
+#: ../plugin/contents/ui/page/WallpaperPage.qml:948
 #, kde-format
 msgctxt "@label per-wallpaper mute audio option"
 msgid "Mute Audio"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:954
+#: ../plugin/contents/ui/page/WallpaperPage.qml:956
 #, kde-format
 msgctxt "@label per-wallpaper volume option"
 msgid "Volume"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:965
+#: ../plugin/contents/ui/page/WallpaperPage.qml:967
 #, kde-format
 msgctxt "@label per-wallpaper speed option"
 msgid "Speed"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:980
+#: ../plugin/contents/ui/page/WallpaperPage.qml:982
 #, kde-format
 msgctxt "@label per-wallpaper postprocessing option"
 msgid "Postprocessing (Ultra, experimental)"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:1061
+#: ../plugin/contents/ui/page/WallpaperPage.qml:1064
 #, kde-format
 msgctxt "@info:placeholder no file picked yet"
 msgid "(no file selected)"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:1064
+#: ../plugin/contents/ui/page/WallpaperPage.qml:1067
 #, kde-format
 msgctxt "@action:button browse for file"
 msgid "Browse…"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:1088
+#: ../plugin/contents/ui/page/WallpaperPage.qml:1091
 #, kde-format
 msgctxt "@info:placeholder no folder picked yet"
 msgid "(no folder selected)"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:1091
+#: ../plugin/contents/ui/page/WallpaperPage.qml:1094
 #, kde-format
 msgctxt "@action:button browse for folder"
 msgid "Browse…"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:1310
+#: ../plugin/contents/ui/page/WallpaperPage.qml:1361
 #, kde-format
 msgctxt "@title:group per-wallpaper user properties panel"
 msgid "User Properties"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:1321
+#: ../plugin/contents/ui/page/WallpaperPage.qml:1372
 #, kde-format
 msgctxt "@action:button reset user properties"
 msgid "Reset"
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:1347
+#: ../plugin/contents/ui/page/WallpaperPage.qml:1398
 #, kde-format
 msgctxt ""
 "@info placeholder when the wallpaper's player ignores its declared properties"
@@ -1333,139 +854,660 @@ msgid ""
 "here. "
 msgstr ""
 
-#: ../plugin/contents/ui/page/WallpaperPage.qml:1350
+#: ../plugin/contents/ui/page/WallpaperPage.qml:1401
 #, kde-format
 msgctxt "@info placeholder when a wallpaper exposes no adjustable properties"
 msgid "This wallpaper doesn't expose any adjustable properties."
 msgstr ""
 
-#: ../plugin/contents/ui/config.qml:238
+#: ../plugin/contents/ui/page/SettingPage.qml:70
+#, kde-format
+msgctxt "@title:group settings section common options"
+msgid "Common Option"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:76
+#, kde-format
+msgctxt "@label playback pause setting"
+msgid "Pause"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:83
+#, kde-format
+msgctxt "@item:inlistbox pause mode"
+msgid "Focus or Maximized Window"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:87
+#, kde-format
+msgctxt "@item:inlistbox pause mode"
+msgid "Focus Window"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:91
+#, kde-format
+msgctxt "@item:inlistbox pause mode"
+msgid "Maximized Window"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:95
+#, kde-format
+msgctxt "@item:inlistbox pause mode"
+msgid "FullScreen"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:99
+#, kde-format
+msgctxt "@item:inlistbox pause mode"
+msgid "Any Window"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:103
+#, kde-format
+msgctxt "@item:inlistbox pause mode"
+msgid "Never"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:115
+#, kde-format
+msgctxt "@info pause mode help text"
+msgid "Automatically pauses playback if any/focus/maximized window detected"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:121
+#, kde-format
+msgctxt "@label settings option"
+msgid "Only check window on current screen"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:128
+#, kde-format
+msgctxt "@label settings option"
+msgid "Pause if PC is on battery power"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:135
+#, kde-format
+msgctxt "@label settings option"
+msgid "Pause if battery level is below"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:145
+#, kde-format
+msgctxt "@label settings option"
+msgid "When screen is locked"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:151
+#, kde-format
+msgctxt "@item:inlistbox screensaver policy"
+msgid "Keep running"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:152
+#, kde-format
+msgctxt "@item:inlistbox screensaver policy"
+msgid "Pause (recommended)"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:173
+#, kde-format
+msgctxt "@info screensaver policy help text"
+msgid ""
+"Lock-screen state is session-wide on Plasma; every screen pauses together. "
+"There is no per-screen lock policy."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:179
+#, kde-format
+msgctxt "@label settings option"
+msgid "Log which window satisfied the pause condition"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:188
+#, kde-format
+msgctxt "@info pause debug logging help text"
+msgid ""
+"Writes each window's minimized/maximized/fullscreen/active state to the "
+"terminal running plasmashell every time the pause check runs. For diagnosing "
+"why Pause mode is (or isn't) triggering; leave off otherwise."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:194
+#, kde-format
+msgctxt "@label settings option"
+msgid "Render resolution"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:200
+#, kde-format
+msgctxt "@item:inlistbox render resolution"
+msgid "Native (100%)"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:201
+#, kde-format
+msgctxt "@item:inlistbox render resolution"
+msgid "75%"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:202
+#, kde-format
+msgctxt "@item:inlistbox render resolution"
+msgid "50%"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:203
+#, kde-format
+msgctxt "@item:inlistbox render resolution"
+msgid "25%"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:213
+#, kde-format
+msgctxt "@info render resolution help text"
+msgid ""
+"Draws the wallpaper smaller and lets the desktop scale it up. Almost all of "
+"a scene's cost is per-pixel, so 50% is roughly a quarter of the GPU work — "
+"the largest saving available on a heavy wallpaper, at the price of a softer "
+"picture. Changing this reloads the wallpaper."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:219
+#, kde-format
+msgctxt "@label settings option"
+msgid "Anti-aliasing"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:225
+#, kde-format
+msgctxt "@item:inlistbox anti-aliasing"
+msgid "Automatic (recommended)"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:226
+#, kde-format
+msgctxt "@item:inlistbox anti-aliasing"
+msgid "Off"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:227
+#, kde-format
+msgctxt "@item:inlistbox anti-aliasing"
+msgid "2x"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:228
+#, kde-format
+msgctxt "@item:inlistbox anti-aliasing"
+msgid "4x"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:238
+#, kde-format
+msgctxt "@info anti-aliasing help text"
+msgid ""
+"Smooths edges on thin, bright shapes like rain streaks and sparks. Its cost "
+"is paid once per layer a wallpaper draws, so a busy scene on a large screen "
+"pays it hundreds of times per frame. Automatic lowers it as the screen gets "
+"larger and as more screens run wallpapers; pick a value yourself to override "
+"that. Changing this reloads the wallpaper."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:244
+#, kde-format
+msgctxt "@label settings option"
+msgid "Display"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:273
+#, kde-format
+msgctxt "@label settings option"
+msgid "Background Color"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:284
+#, kde-format
+msgctxt "@action:button reset background color"
+msgid "Reset"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:296
+#, kde-format
+msgctxt "@info background color help text"
+msgid ""
+"Color drawn in the letterbox/pillarbox bars when the wallpaper's aspect "
+"ratio doesn't match the screen."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:303
+#, kde-format
+msgctxt "@label settings option"
+msgid "Resume Time"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:315
+#, kde-format
+msgctxt "@label suffix milliseconds, with leading space"
+msgid " ms"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:322
+#, kde-format
+msgctxt "@info resume time help text"
+msgid "Time to wait to resume playback from pause"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:327
+#, kde-format
+msgctxt "@label settings option"
+msgid "Randomize Timer"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:337
+#, kde-format
+msgctxt "@info randomize timer help text"
+msgid ""
+"Equivalent to activating the built-in 'Filtered Library' playlist. Cycles "
+"through wallpapers passing the filter chips on the Wallpapers page."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:345
+#, kde-format
+msgctxt "@label prefix for randomize-every spinner, with trailing space"
+msgid "Randomize every "
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:355
+#, kde-format
+msgctxt "@label suffix minutes, with leading space"
+msgid " min"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:363
+#, kde-format
+msgctxt "@label settings option"
+msgid "Skip randomizing while wallpaper is paused  "
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:374
+#, kde-format
+msgctxt "@label settings option"
+msgid "Notify on playlist advance"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:384
+#, kde-format
+msgctxt "@info playlist notify help text"
+msgid ""
+"Show a tray notification when the playlist advances to a new wallpaper. Off "
+"by default — enable if you want to confirm which wallpaper just appeared."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:391
+#, kde-format
+msgctxt "@label settings option"
+msgid "Playback Speed"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:406
+#, kde-format
+msgctxt "@label settings option"
+msgid "Mute Audio"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:416
+#, kde-format
+msgctxt "@label settings option"
+msgid "Volume"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:438
+#, kde-format
+msgctxt "@label settings option"
+msgid "System Audio Capture"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:447
+#, kde-format
+msgctxt "@info system audio capture help text"
+msgid ""
+"When enabled, audio-reactive wallpapers respond to all system audio (music, "
+"videos, games). When disabled, only the wallpaper's own background music is "
+"used."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:459
+#, kde-format
+msgctxt "@label settings option"
+msgid "Mouse Input"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:468
+#, kde-format
+msgctxt "@label settings option"
+msgid "Animated Preview"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:486
+#, kde-format
+msgctxt "@info reduced motion hint banner"
+msgid ""
+"Reduced motion is enabled system-wide. Consider disabling Animated Preview "
+"for less motion in this plugin."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:491
+#, kde-format
+msgctxt "@label settings option"
+msgid "Verbose logging"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:497
+#, kde-format
+msgctxt "@info:tooltip"
+msgid ""
+"Write detailed renderer messages to the system journal. Turn it on when "
+"reporting a bug, then off again."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:505
+#, kde-format
+msgctxt "@title:group settings section video options"
+msgid "Video Option"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:511
+#, kde-format
+msgctxt "@label settings option"
+msgid "Video Backend"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:517
+#, kde-format
+msgctxt "@item:inlistbox video backend"
+msgid "QtMultimedia"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:522
+#, kde-format
+msgctxt "@item:inlistbox video backend"
+msgid "Mpv"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:534
+#, kde-format
+msgctxt "@label settings option"
+msgid "Show Mpv Stats"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:544
+#, kde-format
+msgctxt "@label settings option"
+msgid "Power-saving playback"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:551
+#, kde-format
+msgctxt "@info:tooltip"
+msgid ""
+"Cheaper scaling, frames at the video's own rate and at most the scene Fps "
+"redraws per second. Uses noticeably less CPU and GPU; loop points may be "
+"less smooth."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:558
+#, kde-format
+msgctxt "@title:group settings section scene options"
+msgid "Scene Option"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:565
+#, kde-format
+msgctxt "@label settings option frames per second"
+msgid "Fps"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:587
+#, kde-format
+msgctxt "@info fps preset help text"
+msgid "Low: 10, Medium: 15, High: 25, Ultra High: 30"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:593
+#, kde-format
+msgctxt "@label settings option swapchain present mode"
+msgid "Present mode"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:602
+#, kde-format
+msgctxt "@item present mode auto"
+msgid "Auto (recommended)"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:603
+#, kde-format
+msgctxt "@item present mode fifo"
+msgid "Strict vsync (FIFO)"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:604
+#, kde-format
+msgctxt "@item present mode fifo relaxed"
+msgid "Relaxed vsync (FIFO_RELAXED)"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:605
+#, kde-format
+msgctxt "@item present mode mailbox"
+msgid "Unthrottled (MAILBOX)"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:606
+#, kde-format
+msgctxt "@item present mode immediate"
+msgid "Immediate (no vsync)"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:614
+#, kde-format
+msgctxt "@info present mode help text"
+msgid "Auto picks based on Fps vs the monitor's refresh rate. "
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:624
+#, kde-format
+msgctxt "@label settings option HDR output"
+msgid "HDR Output"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:633
+#, kde-format
+msgctxt "@info HDR output help text"
+msgid ""
+"Pass HDR colors to the compositor without tonemapping. Requires Plasma HDR "
+"support."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:640
+#, kde-format
+msgctxt "@label settings option cache disk quota"
+msgid "Cache disk quota"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:652
+#: ../plugin/contents/ui/page/SettingPage.qml:655
+#, kde-format
+msgid "Unlimited"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:659
+#, kde-format
+msgid ""
+"Cache quota in MB; 0 = unlimited. Renderer + thumbnail caches are auto-"
+"evicted LRU when this is exceeded."
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:662
+#, kde-format
+msgid "Run cache GC now"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:683
+#, kde-format
+msgid "Last GC: %1 MB freed"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:691
+#, kde-format
+msgctxt "@label settings option shader cache"
+msgid "Shader cache"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:701
+#, kde-format
+msgctxt "@info shader cache size placeholder while loading"
+msgid "? MB"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:723
+#, kde-format
+msgctxt "@action:button show shader cache"
+msgid "Show"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:724
+#, kde-format
+msgctxt "@info:tooltip show shader cache"
+msgid "Show in file manager"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:731
+#, kde-format
+msgctxt "@action:button clear shader cache"
+msgid "Clear"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:732
+#, kde-format
+msgctxt "@info:tooltip clear shader cache"
+msgid "Delete cached compiled shaders"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:743
+#, kde-format
+msgctxt "@info shader cache path - size, %1=path, %2=size"
+msgid "%1 - %2"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:745
+#, kde-format
+msgctxt "@info shader cache not available"
+msgid "Not available"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:761
+#, kde-format
+msgctxt "@title:window clear shader cache confirmation"
+msgid "Clear shader cache"
+msgstr ""
+
+#: ../plugin/contents/ui/page/SettingPage.qml:766
+#, kde-format
+msgctxt "@info confirmation message for clearing shader cache"
+msgid ""
+"Delete all cached compiled shaders? They will be regenerated on the next "
+"wallpaper load (first frame may be slower)."
+msgstr ""
+
+#: ../plugin/contents/ui/config.qml:262
 #, kde-format
 msgctxt "@title:tab wallpapers list"
 msgid "Wallpapers"
 msgstr ""
 
-#: ../plugin/contents/ui/config.qml:241
+#: ../plugin/contents/ui/config.qml:265
 #, kde-format
 msgctxt "@title:tab videos list"
 msgid "Videos"
 msgstr ""
 
-#: ../plugin/contents/ui/config.qml:244
+#: ../plugin/contents/ui/config.qml:268
 #, kde-format
 msgctxt "@title:tab playlists list"
 msgid "Playlists"
 msgstr ""
 
-#: ../plugin/contents/ui/config.qml:247
+#: ../plugin/contents/ui/config.qml:271
 #, kde-format
 msgctxt "@title:tab settings panel"
 msgid "Settings"
 msgstr ""
 
-#: ../plugin/contents/ui/config.qml:250
+#: ../plugin/contents/ui/config.qml:274
 #, kde-format
 msgctxt "@title:tab about info"
 msgid "About"
 msgstr ""
 
-#: ../plugin/contents/ui/main.qml:620
+#: ../plugin/contents/ui/main.qml:575
+#, kde-format
+msgctxt "@info:status wallpaper loading hint"
+msgid "Loading wallpaper…"
+msgstr ""
+
+#: ../plugin/contents/ui/main.qml:695
+#, kde-format
+msgctxt "@info:status backend creation failed"
+msgid "Backend creation failed."
+msgstr ""
+
+#: ../plugin/contents/ui/main.qml:750
 #, kde-format
 msgctxt "@info:status recovery copy first-run missing steam library"
-msgid "Open the wallpaper settings (right-click the desktop → "
+msgid ""
+"Open the wallpaper settings (right-click the desktop → Configure Desktop and "
+"Wallpaper… → Wallpapers tab → Library) to pick your Steam library folder, "
+"then choose a Wallpaper Engine wallpaper."
 msgstr ""
 
-#: ../plugin/contents/ui/main.qml:627
+#: ../plugin/contents/ui/main.qml:754
 #, kde-format
 msgctxt "@info:status recovery copy no wallpaper selected"
-msgid "No wallpaper selected. Open the wallpaper settings "
+msgid ""
+"No wallpaper selected. Open the wallpaper settings and pick one from the "
+"Wallpapers or Videos tab."
 msgstr ""
 
-#: ../plugin/contents/ui/main.qml:667
+#: ../plugin/contents/ui/main.qml:793
 #, kde-format
 msgctxt "@info:status recovery copy scene plugin lib missing"
 msgid "Plugin lib not found. To support scene, please compile and install it."
 msgstr ""
 
-#: ../plugin/contents/ui/main.qml:675
+#: ../plugin/contents/ui/main.qml:801
 #, kde-format
 msgctxt "@info:status recovery copy application wallpaper unsupported"
-msgid "Application wallpapers ship a native Windows .exe "
+msgid ""
+"Application wallpapers ship a native Windows .exe host and cannot be "
+"rendered by this Linux plugin. Pick a Scene, Web, or Video wallpaper instead."
 msgstr ""
 
-#: ../plugin/contents/ui/main.qml:681
+#: ../plugin/contents/ui/main.qml:805
 #, kde-format
 msgctxt "@info:status recovery copy preset wallpaper not standalone"
-msgid "Preset wallpapers are configuration overlays on "
+msgid ""
+"Preset wallpapers are configuration overlays on another workshop entry; they "
+"are not standalone. Open the Workshop page (button below) for the source "
+"wallpaper."
 msgstr ""
 
-#: ../plugin/contents/ui/main.qml:688
+#: ../plugin/contents/ui/main.qml:809
 #, kde-format
 msgctxt "@info:status recovery copy unsupported wallpaper type, %1=type"
 msgid ""
 "Wallpaper type '%1' is not supported (recognized types: scene, web, video)."
-msgstr ""
-
-#: ../src/WekNotifier.cpp:26
-#, kde-format
-msgctxt "@title notification, wallpaper failed to load"
-msgid "Wallpaper could not be loaded"
-msgstr ""
-
-#: ../src/WekNotifier.cpp:28
-#, kde-format
-msgctxt "@info notification, %1=workshop id, %2=reason"
-msgid "Workshop entry %1 — %2"
-msgstr ""
-
-#: ../src/WekNotifier.cpp:57
-#, kde-format
-msgctxt "@title notification, %1=playlist name"
-msgid "Wallpaper changed in %1"
-msgstr ""
-
-#: ../src/WekNotifier.cpp:60
-#, kde-format
-msgctxt "@info notification, %1=wallpaper title, %2=item index, %3=total items"
-msgid "%1 (item %2 of %3)"
-msgstr ""
-
-#: ../src/WekNotifier.cpp:73
-#, kde-format
-msgctxt "@title notification, wallpaper assets missing"
-msgid "Wallpaper assets missing"
-msgstr ""
-
-#: ../src/WekNotifier.cpp:75
-#, kde-format
-msgctxt "@info notification, %1=workshop id, %2=path"
-msgid ""
-"Workshop %1 — expected file not found at %2. Re-subscribe from Steam "
-"Workshop, or remove from playlist."
-msgstr ""
-
-#: ../src/WekNotifier.cpp:88
-#, kde-format
-msgctxt "@title notification, wallpaper backend not available"
-msgid "Wallpaper backend not available"
-msgstr ""
-
-#: ../src/WekNotifier.cpp:90
-#, kde-format
-msgctxt "@info notification, %1=backend name, %2=reason"
-msgid "%1 backend disabled: %2"
-msgstr ""
-
-#: ../src/WekNotifier.cpp:102
-#, kde-format
-msgctxt "@title notification, wallpaper still paused after restart"
-msgid "Wallpaper still paused"
-msgstr ""
-
-#: ../src/WekNotifier.cpp:105
-#, kde-format
-msgctxt "@info notification, wallpaper still paused after restart"
-msgid "The wallpaper was paused before the last restart and is still paused."
 msgstr ""
 
 #: ../src/WekShortcuts.cpp:38
@@ -1504,52 +1546,114 @@ msgctxt "@action shortcut label"
 msgid "Reload current wallpaper"
 msgstr ""
 
-#: ../src/WekDiagnostics.cpp:29
+#: ../src/WekDiagnostics.cpp:72
 #, kde-format
 msgctxt "@info diagnostic error, %1=cache directory"
 msgid "Failed to create cache dir: %1"
 msgstr ""
 
-#: ../src/WekDiagnostics.cpp:72
-#, kde-format
-msgctxt "@info diagnostic error, %1=destination url"
-msgid "Destination is not a local file: %1"
-msgstr ""
-
-#: ../src/WekDiagnostics.cpp:79
-#, kde-format
-msgctxt "@info diagnostic error, %1=bundle path"
-msgid "Bundle no longer exists: %1"
-msgstr ""
-
-#: ../src/WekDiagnostics.cpp:87
-#, kde-format
-msgctxt "@info diagnostic error, %1=destination path"
-msgid "Could not replace existing file: %1"
-msgstr ""
-
-#: ../src/WekDiagnostics.cpp:94
-#, kde-format
-msgctxt "@info diagnostic error, %1=destination path, %2=reason"
-msgid "Could not write %1: %2"
-msgstr ""
-
-#: ../src/WekDiagnostics.cpp:284
+#: ../src/WekDiagnostics.cpp:211
 #, kde-format
 msgctxt "@info diagnostic error, %1=temp directory"
 msgid "Failed to create temp dir: %1"
 msgstr ""
 
-#: ../src/WekDiagnostics.cpp:291
+#: ../src/WekDiagnostics.cpp:227
 #, kde-format
-msgctxt "@info diagnostic error, %1=staging file path"
-msgid "Failed to write staging file: %1"
+msgctxt "@info diagnostic error, %1=staging file path, %2=reason"
+msgid "Failed to write staging file %1: %2"
 msgstr ""
 
-#: ../src/WekDiagnostics.cpp:306
+#: ../src/WekDiagnostics.cpp:262
 #, kde-format
 msgctxt "@info diagnostic error, %1=tar exit code, %2=stderr"
 msgid "tar failed: exitCode=%1, stderr=%2"
+msgstr ""
+
+#: ../src/WekDiagnostics.cpp:278
+#, kde-format
+msgctxt "@info diagnostic error, %1=destination url"
+msgid "Destination is not a local file: %1"
+msgstr ""
+
+#: ../src/WekDiagnostics.cpp:285
+#, kde-format
+msgctxt "@info diagnostic error, %1=bundle path"
+msgid "Bundle no longer exists: %1"
+msgstr ""
+
+#: ../src/WekDiagnostics.cpp:293
+#, kde-format
+msgctxt "@info diagnostic error, %1=destination path"
+msgid "Could not replace existing file: %1"
+msgstr ""
+
+#: ../src/WekDiagnostics.cpp:300
+#, kde-format
+msgctxt "@info diagnostic error, %1=destination path, %2=reason"
+msgid "Could not write %1: %2"
+msgstr ""
+
+#: ../src/WekNotifier.cpp:112
+#, kde-format
+msgctxt "@title notification, wallpaper failed to load"
+msgid "Wallpaper could not be loaded"
+msgstr ""
+
+#: ../src/WekNotifier.cpp:114
+#, kde-format
+msgctxt "@info notification, %1=workshop id, %2=reason"
+msgid "Workshop entry %1 — %2"
+msgstr ""
+
+#: ../src/WekNotifier.cpp:125
+#, kde-format
+msgctxt "@title notification, %1=playlist name"
+msgid "Wallpaper changed in %1"
+msgstr ""
+
+#: ../src/WekNotifier.cpp:127
+#, kde-format
+msgctxt "@info notification, %1=wallpaper title, %2=item index, %3=total items"
+msgid "%1 (item %2 of %3)"
+msgstr ""
+
+#: ../src/WekNotifier.cpp:137
+#, kde-format
+msgctxt "@title notification, wallpaper assets missing"
+msgid "Wallpaper assets missing"
+msgstr ""
+
+#: ../src/WekNotifier.cpp:139
+#, kde-format
+msgctxt "@info notification, %1=workshop id, %2=path"
+msgid ""
+"Workshop %1 — expected file not found at %2. Re-subscribe from Steam "
+"Workshop, or remove from playlist."
+msgstr ""
+
+#: ../src/WekNotifier.cpp:150
+#, kde-format
+msgctxt "@title notification, wallpaper backend not available"
+msgid "Wallpaper backend not available"
+msgstr ""
+
+#: ../src/WekNotifier.cpp:152
+#, kde-format
+msgctxt "@info notification, %1=backend name, %2=reason"
+msgid "%1 backend disabled: %2"
+msgstr ""
+
+#: ../src/WekNotifier.cpp:162
+#, kde-format
+msgctxt "@title notification, wallpaper still paused after restart"
+msgid "Wallpaper still paused"
+msgstr ""
+
+#: ../src/WekNotifier.cpp:164
+#, kde-format
+msgctxt "@info notification, wallpaper still paused after restart"
+msgid "The wallpaper was paused before the last restart and is still paused."
 msgstr ""
 
 #: ../data/wek.notifyrc:7

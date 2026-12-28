@@ -225,8 +225,8 @@ Item{
                 return;
             }
             sceneItem.showLoadFailure(
-                "The scene produced no frame within 20 seconds. It may be corrupt, "
-                + "or use features this renderer does not support.");
+                i18nc("@info:status scene load timeout",
+                      "The scene produced no frame within 20 seconds. It may be corrupt, or use features this renderer does not support."));
         }
     }
     // Re-arm on every source change so switching wallpapers re-runs the watch.

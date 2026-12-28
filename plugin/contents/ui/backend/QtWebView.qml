@@ -372,7 +372,8 @@ Item {
                 if (! web._firstLoadOk && webItem.parent
                     && typeof webItem.parent.loadInfoShow === "function") {
                     webItem.parent.loadInfoShow(
-                        "Web wallpaper failed to load: " + loadingInfo.errorString);
+                        i18nc("@info:status web wallpaper load failure, %1=reason",
+                              "Web wallpaper failed to load: %1", loadingInfo.errorString));
                 }
             }
             if(loadingInfo.status == WebEngineView.LoadSucceededStatus) {

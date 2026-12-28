@@ -95,7 +95,8 @@ Item{
             if (videoItem.parent
                 && typeof videoItem.parent.loadInfoShow === "function") {
                 videoItem.parent.loadInfoShow(
-                    "MPV could not load this video: " + reason);
+                    i18nc("@info:status mpv load failure, %1=reason",
+                          "MPV could not load this video: %1", reason));
             }
         }
     }
@@ -108,7 +109,8 @@ Item{
             if (videoItem.parent
                 && typeof videoItem.parent.loadInfoShow === "function") {
                 videoItem.parent.loadInfoShow(
-                    "MPV produced no frame within 15s.");
+                    i18nc("@info:status mpv load timeout",
+                          "MPV produced no frame within 15s."));
             }
         }
     }

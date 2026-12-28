@@ -279,7 +279,7 @@ Rectangle {
         if(type_changed || is_infobackend || !source || web_wid_changed || other_wallpaper) {
             loadBackend();
         } else {
-            if(path_changed) backendLoader.item.source = path;
+            if(path_changed && backendLoader.item) backendLoader.item.source = path;
             readCurrentOptions();
         }
         backendWorkshopId = wid;
@@ -679,22 +679,31 @@ Rectangle {
                 try {
                     created = com.createObject(this, properties);
                 } catch(e) {
-                    this.loadInfoShow(e);
+                    if (url !== "backend/InfoShow.qml")
+                        this.loadInfoShow(String(e));
+                    else
+                        this.dropOutgoing();
+                    return;
+                }
+                if (!created) {
+                    // Ready components can still return null from createObject()
+                    // (e.g. an unset required property). Route through InfoShow
+                    // rather than treating null as a successful load.
+                    if (url !== "backend/InfoShow.qml")
+                        this.loadInfoShow(com.errorString() || "backend creation failed");
+                    else
+                        this.dropOutgoing();
                     return;
                 }
                 this.item = created;
-                if (created) {
-                    created.z = 0;
-                    if (created.frameShown === false) {
-                        created.frameShownChanged.connect(function() {
-                            if (backendLoader.item === created) backendLoader.dropOutgoing();
-                        });
-                        if (this._outgoing) handoffTimeout.restart();
-                    } else {
-                        // No frameShown (or already shown): cut over now.
-                        this.dropOutgoing();
-                    }
+                created.z = 0;
+                if (created.frameShown === false) {
+                    created.frameShownChanged.connect(function() {
+                        if (backendLoader.item === created) backendLoader.dropOutgoing();
+                    });
+                    if (this._outgoing) handoffTimeout.restart();
                 } else {
+                    // No frameShown (or already shown): cut over now.
                     this.dropOutgoing();
                 }
                 this.loaded();
@@ -820,7 +829,7 @@ Rectangle {
         // in after load() froze the outgoing backend, and before the source,
         // so the C++ backend still receives USER_PROPS before SOURCE/LOAD_SCENE.
         readCurrentOptions();
-        backendLoader.item.source = background.wallpaperPath;
+        if (backendLoader.item) backendLoader.item.source = background.wallpaperPath;
         sourceCallback();
     }
    

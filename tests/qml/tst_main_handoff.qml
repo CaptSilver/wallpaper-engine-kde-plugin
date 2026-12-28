@@ -272,4 +272,73 @@ TestCase {
         tryVerify(() => tc.prepared.indexOf("done") >= 0, 2000);
         rig.destroy();
     }
+
+    SignalSpy { id: loadedSpy; signalName: "loaded" }
+
+    // A Ready component whose createObject() returns null (for instance, an
+    // unset required property) must route through loadInfoShow() rather than
+    // leaving backendLoader.item null and silently dropping the previous
+    // wallpaper as if the load succeeded.
+    function test_null_createObject_loads_infoShow_and_notifies() {
+        const rig = _mkRigWithScene("111");
+        const loader = _loader(rig);
+        const first = loader.item;
+        _playerOf(first).firstFrame();
+        tryVerify(() => loader._outgoing === null, 2000);
+        try {
+            loadedSpy.target = loader;
+            loadedSpy.clear();
+            rig.notifier().lastEvent = "";
+            ignoreWarning(/Required property requiredForTest was not initialized/);
+
+            const badUrl = Qt.resolvedUrl("Helpers/RequiredPropBackend.qml");
+            let caught = null;
+            try {
+                loader.load(badUrl, {});
+            } catch (e) {
+                caught = e;
+            }
+            compare(caught, null, "loader.load threw on null createObject: " + caught);
+            verify(loader.item !== null,
+                   "null createObject must swap in InfoShow instead of leaving loader.item null");
+            compare(rig.background().nowBackend, "InfoShow",
+                    "null createObject must mount the InfoShow fallback");
+            verify(typeof loader.item.info === "string" && loader.item.info.length > 0,
+                   "InfoShow fallback must carry a non-empty failure description");
+            compare(rig.notifier().lastEvent, "wallpaperLoadFailed",
+                    "null createObject must raise wallpaperLoadFailed");
+            compare(loadedSpy.count, 1,
+                    "loaded() should emit once for the InfoShow fallback, not for null");
+            tryVerify(() => loader._outgoing === null, 2000,
+                      "outgoing backend did not retire after InfoShow mounted");
+        } finally {
+            loadedSpy.target = null;
+            rig.destroy();
+        }
+    }
+
+    // In-place path change on the same workshop id writes backendLoader.item.source
+    // in applySource(); if backendLoader.item is null, it must guard the write
+    // instead of throwing a TypeError.
+    function test_applySource_inPlacePathChange_guardsNullLoaderItem() {
+        const rig = _mkRigWithScene("111");
+        const loader = _loader(rig);
+        const first = loader.item;
+        _playerOf(first).firstFrame();
+        try {
+            failOnWarning(/TypeError/);
+            loader.item = null;
+            first.destroy();
+            rig.background().source = "/tmp/fakelib/steamapps/workshop/content/431960/111/other.pkg+scene";
+            let caught = null;
+            try {
+                rig.background().applySource();
+            } catch (e) {
+                caught = e;
+            }
+            compare(caught, null, "applySource threw with null backendLoader.item: " + caught);
+        } finally {
+            rig.destroy();
+        }
+    }
 }

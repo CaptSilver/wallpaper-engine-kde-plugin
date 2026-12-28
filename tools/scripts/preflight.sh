@@ -984,6 +984,16 @@ else
     warn "tools/scripts/tests/test-pkg-stamp.sh missing or not executable — skipping"
 fi
 
+# ── 1l. RPM _topdir self-test ─────────────────────────────────────────────────
+step "RPM _topdir self-test"
+if [[ -x tools/scripts/tests/test-build-packages-rpm-topdir.sh ]]; then
+    if ! tools/scripts/tests/test-build-packages-rpm-topdir.sh; then
+        fail "RPM _topdir self-test failed — build-packages.sh may write to /tmp, leak _topdir on failure, or rebuild stale SRPMs"
+    fi
+else
+    warn "tools/scripts/tests/test-build-packages-rpm-topdir.sh missing or not executable — skipping"
+fi
+
 # ── 2. Build submodule (with tests) ───────────────────────────────────────────
 # Only force -G Ninja on fresh dirs; otherwise reuse the existing generator so
 # we don't fight with manual build dirs the user already configured.

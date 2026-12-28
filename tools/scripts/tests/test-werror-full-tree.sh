@@ -134,6 +134,19 @@ if ! grep -qE 'target_compile_options\(\$\{PROJECT_NAME\}\s+PRIVATE\s+\$\{warn_o
 fi
 check "wescene_renderer_gets_warn_opts" "$ok" "$detail"
 
+# 4b. warn_opts in src/CMakeLists.txt must not suppress -Wunused-variable:
+#     placing -Wno-unused-variable after -Wall turns the check off across the
+#     renderer libraries, wescene-renderer, and backend_scene_tests even under
+#     -DWEK_WERROR=ON.
+warn_opts_block="$(awk '/^set\(warn_opts/{flag=1} flag{line=$0; sub(/#.*/, "", line); print line; if (line ~ /\)/) exit}' "$SRC_CMAKE")"
+ok=1; detail=""
+if [[ -z "$warn_opts_block" ]]; then
+    ok=0; detail="no set(warn_opts ...) block found in $SRC_CMAKE"
+elif [[ "$warn_opts_block" == *"-Wno-unused-variable"* ]]; then
+    ok=0; detail="warn_opts suppresses -Wunused-variable: $warn_opts_block"
+fi
+check "warn_opts_does_not_suppress_unused_variable" "$ok" "$detail"
+
 # 5. standalone_view/CMakeLists.txt must include WekWarnings.cmake and apply
 #    target_compile_options to both viewer targets (${PROJECT_NAME} /
 #    sceneviewer, and ${PROJECT_NAME}-script / sceneviewer-script) --

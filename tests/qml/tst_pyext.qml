@@ -76,7 +76,10 @@ TestCase {
     function test_get_folder_list_defaultsOptToEmpty() {
         let observed = null;
         pyext.get_folder_list("/x").then(v => { observed = v; });
-        verify(Array.isArray(observed));
+        compare(typeof observed, "object");
+        verify(observed !== null);
+        verify(!Array.isArray(observed),
+               "FileHelper::getFolderList returns a QVariantMap ({} when missing), not an array");
     }
 
     function test_read_wallpaper_config_returnsPromiseObject() {

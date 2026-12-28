@@ -55,7 +55,7 @@ QtObject {
     function fitsDataUrl(html)           { return true; }
     function pageShimSource()            { return ""; }
     function getDirSize(path, depth)     { getDirSizeCount += 1; return 0; }
-    function getFolderList(path, opt)    { getFolderListCount += 1; return []; }
+    function getFolderList(path, opt)    { getFolderListCount += 1; return {}; }
     function readWallpaperConfig(id)     {
         readWallpaperConfigCount += 1;
         lastReadWallpaperConfigId = id;

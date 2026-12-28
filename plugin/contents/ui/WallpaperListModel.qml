@@ -265,19 +265,31 @@ Item {
                 root.scanning = false;
                 return Promise.resolve();
             }
+            const triedDirs = [];
             this.workshopDirs.forEach(el => {
                 const dirs = (Array.isArray(el) ? el : [el]).map(Common.urlNative);
+                if (dirs.length > 0 && dirs[0]) triedDirs.push(dirs[0]);
                 p_list.push(pyext.get_folder_list(
                     dirs[0],
                     { only_dir: true, fallbacks: dirs.slice(1) }
-                ).then(res => {
-                    if(!res) console.error(`folder not found: ${dirs[0]}`);
-                    return res;
-                }).catch(reason => console.error(reason)));
+                ).catch(reason => {
+                    console.error(reason);
+                    return null;
+                }));
             });
             return new Promise((resolve, reject) => {
                 Promise.all(p_list).then(values => {
                     if (! scan.alive) return;
+                    // FileHelper::getFolderList returns an empty map ({}) when
+                    // neither the primary dir nor any fallback exists. Warn
+                    // once only if every configured dir came back missing —
+                    // optional entries like myprojects and defaultprojects are
+                    // routinely absent on normal installs.
+                    const foundAny = values.some(res => Boolean(res && Array.isArray(res.items)));
+                    if (! foundAny && triedDirs.length > 0) {
+                        console.warn("WallpaperListModel: folder not found; tried:",
+                                     triedDirs.join(", "));
+                    }
                     return this.loadFolderLists(values, scan);
                 }).then(() => {
                     if (scan.alive) root.scanning = false;

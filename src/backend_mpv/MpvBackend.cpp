@@ -8,36 +8,18 @@
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QOpenGLContext>
-#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
-#    include <QtOpenGL/QOpenGLFramebufferObject>
-#else
-#    include <QtGui/QOpenGLFramebufferObject>
-#endif
+#include <QtOpenGL/QOpenGLFramebufferObject>
 #include <QtGui/QOpenGLFunctions>
 #include <QtQuick/QQuickWindow>
-#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
-#    include <QtQuick/QQuickOpenGLUtils>
-#endif
+#include <QtQuick/QQuickOpenGLUtils>
 
 #include <clocale>
 #include <array>
 #include <cstdlib>
-#include <cstring>
 #include <functional>
 #include <memory>
 #include <qobjectdefs.h>
 #include <sys/stat.h>
-
-#if defined(__linux__) || defined(__FreeBSD__)
-// #ifdef ENABLE_X11
-#    if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
-#        include <QX11Info> // IWYU pragma: keep
-#    elif (QT_VERSION < QT_VERSION_CHECK(6, 5, 0))
-// Qt 6.0-6.4: use platformNativeInterface for X11 (6.0-6.1) and Wayland (6.0-6.4)
-#        include <qpa/qplatformnativeinterface.h>
-#    endif
-// #endif
-#endif
 
 Q_LOGGING_CATEGORY(wekdeMpv, "wekde.mpv")
 
@@ -90,27 +72,15 @@ int CreateMpvContex(mpv_handle* mpv, mpv_render_context** mpv_gl) {
 #if defined(__linux__) || defined(__FreeBSD__)
     if (QGuiApplication::platformName().contains("xcb")) {
         params[2].type = MPV_RENDER_PARAM_X11_DISPLAY;
-#    if (QT_VERSION >= QT_VERSION_CHECK(6, 2, 0))
         if (auto* x11App = qGuiApp->nativeInterface<QNativeInterface::QX11Application>()) {
             params[2].data = x11App->display();
         }
-#    elif (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
-        auto* native   = QGuiApplication::platformNativeInterface();
-        params[2].data = native->nativeResourceForWindow("display", nullptr);
-#    else
-        params[2].data = QX11Info::display();
-#    endif
     }
     if (QGuiApplication::platformName().contains("wayland")) {
         params[2].type = MPV_RENDER_PARAM_WL_DISPLAY;
-#    if (QT_VERSION >= QT_VERSION_CHECK(6, 5, 0))
         if (auto* waylandApp = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>()) {
             params[2].data = waylandApp->display();
         }
-#    else
-        auto* native   = QGuiApplication::platformNativeInterface();
-        params[2].data = native->nativeResourceForWindow("display", nullptr);
-#    endif
     }
 #endif
     int code = mpv_render_context_create(mpv_gl, mpv, params);
@@ -437,11 +407,8 @@ namespace mpv
 class MpvRender : public QObject, public QQuickFramebufferObject::Renderer {
     Q_OBJECT
 public:
-    MpvRender(std::shared_ptr<MpvHandle> mpv, QQuickWindow* win)
-        // Match member declaration order (m_mpv, m_window, m_shared_mpv) to
-        // silence -Wreorder-ctor; all three read the `mpv`/`win` params, not
-        // each other, so the order is behaviourally identical.
-        : m_mpv(mpv.get()->handle), m_window(win), m_shared_mpv(mpv) {}
+    explicit MpvRender(std::shared_ptr<MpvHandle> mpv)
+        : m_mpv(mpv.get()->handle), m_shared_mpv(std::move(mpv)) {}
 
     // Runs on the Qt Quick render thread, from cleanupNodes() with the GUI
     // thread blocked in polishAndSync — so anything that waits on the mpv core
@@ -527,33 +494,20 @@ public slots:
         if (framePending()) {
             mpv_obj->checkAndEmitFirstFrame();
         }
-#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
         QQuickOpenGLUtils::resetOpenGLState();
-#else
-        m_window->resetOpenGLState();
-#endif
     }
 
     void render() override {
         if (m_redraw.takeRedraw(m_mpv_context != nullptr)) {
             QOpenGLFramebufferObject* fbo = framebufferObject();
             renderFrame(fbo);
-#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
             QQuickOpenGLUtils::resetOpenGLState();
-#else
-            m_window->resetOpenGLState();
-#endif
         }
     }
 
 private:
-    mpv_render_context* m_mpv_context { nullptr };
-    mpv_handle*         m_mpv { nullptr };
-    // Only the Qt5 resetOpenGLState() branches in render() / synchronize()
-    // read this; the Qt6 build never does.  Kept for forks that build
-    // against Qt5.
-    QQuickWindow* m_window { nullptr };
-
+    mpv_render_context*        m_mpv_context { nullptr };
+    mpv_handle*                m_mpv { nullptr };
     std::shared_ptr<MpvHandle> m_shared_mpv { nullptr };
 
     // One-shot latch for the bring-up failure: synchronize() runs again on
@@ -693,12 +647,9 @@ void MpvObject::checkAndEmitFirstFrame() {
 }
 
 QQuickFramebufferObject::Renderer* MpvObject::createRenderer() const {
-#if (QT_VERSION < QT_VERSION_CHECK(6, 0, 0))
-    window()->setPersistentOpenGLContext(true);
-#endif
     window()->setPersistentSceneGraph(true);
 
-    auto* render = new MpvRender(m_shared_mpv, window());
+    auto* render = new MpvRender(m_shared_mpv);
 
     // Use Queued signal to update at gui thread
     connect(render, &MpvRender::mpvRedraw, this, &MpvObject::scheduleUpdate, Qt::QueuedConnection);

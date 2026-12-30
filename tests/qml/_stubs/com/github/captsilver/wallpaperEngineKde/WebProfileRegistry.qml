@@ -10,8 +10,11 @@ import com.github.captsilver.wallpaperEngineKde 1.2
 // forwards to the one store, so "same workshop id -> same profile object"
 // holds regardless of which element asked.
 QtObject {
-    function storageNameFor(workshopId) { return WebProfileRegistryStore.storageNameFor(workshopId); }
-    function profileFor(workshopId)     { return WebProfileRegistryStore.profileFor(workshopId); }
-    function interceptorFor(workshopId) { return WebProfileRegistryStore.interceptorFor(workshopId); }
-    function liveProfileCount()         { return WebProfileRegistryStore.liveProfileCount(); }
+    function storageNameFor(workshopId)            { return WebProfileRegistryStore.storageNameFor(workshopId); }
+    function profileFor(workshopId)                { return WebProfileRegistryStore.profileFor(workshopId); }
+    function acquireProfile(workshopId, holder)    { return WebProfileRegistryStore.acquireProfile(workshopId, holder); }
+    function releaseProfile(workshopId, holder)    { WebProfileRegistryStore.releaseProfile(workshopId, holder); }
+    function interceptorFor(workshopId)            { return WebProfileRegistryStore.interceptorFor(workshopId); }
+    function liveProfileCount()                    { return WebProfileRegistryStore.liveProfileCount(); }
+    function holderCountFor(workshopId)            { return WebProfileRegistryStore.holderCountFor(workshopId); }
 }

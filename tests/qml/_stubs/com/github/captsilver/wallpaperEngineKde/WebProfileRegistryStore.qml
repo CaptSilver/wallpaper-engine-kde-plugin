@@ -19,10 +19,13 @@ import "WebProfileRegistryData.js" as Data
 QtObject {
     id: store
 
-    function storageNameFor(workshopId) { return Data.storageNameFor(workshopId); }
-    function profileFor(workshopId)     { return Data.profileFor(workshopId, store); }
-    function interceptorFor(workshopId) { return Data.interceptorFor(workshopId, store); }
-    function liveProfileCount()         { return Data.liveProfileCount(); }
+    function storageNameFor(workshopId)            { return Data.storageNameFor(workshopId); }
+    function profileFor(workshopId)                { return Data.profileFor(workshopId, store); }
+    function acquireProfile(workshopId, holder)    { return Data.acquireProfile(workshopId, holder, store); }
+    function releaseProfile(workshopId, holder)    { Data.releaseProfile(workshopId, holder); }
+    function interceptorFor(workshopId)            { return Data.interceptorFor(workshopId, store); }
+    function liveProfileCount()                    { return Data.liveProfileCount(); }
+    function holderCountFor(workshopId)            { return Data.holderCountFor(workshopId); }
 
     // Test seams: which workshop ids profileFor() was actually asked for,
     // and resetting that log between assertions.

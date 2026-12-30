@@ -1027,4 +1027,65 @@ TestCase {
         compare(wev.audioMuted, true, "frozen backend followed the next wallpaper's mute");
         item.destroy();
     }
+
+    // QtWebView must acquire its profile with itself as holder and release
+    // that claim on destruction so WebProfileRegistry can evict idle profiles
+    // once the last view sharing a storageName closes.
+    function test_qtWebView_acquiresAndReleasesProfileHolder() {
+        const wid = "evict-holder-lifecycle";
+        compare(WebProfileRegistryStore.holderCountFor(wid), 0);
+
+        const view1 = freshWebComp.createObject(null, { workshopId: wid });
+        verify(view1 !== null);
+        verify(view1.wallpaperProfile !== null);
+        compare(WebProfileRegistryStore.holderCountFor(wid), 1,
+            "first view must register itself as a holder");
+
+        const view2 = freshWebComp.createObject(null, { workshopId: wid });
+        verify(view2 !== null);
+        compare(view2.wallpaperProfile, view1.wallpaperProfile,
+            "second view on same workshopId must share the same profile");
+        compare(WebProfileRegistryStore.holderCountFor(wid), 2,
+            "two live views must hold two distinct claims");
+
+        view1.destroy();
+        tryVerify(() => WebProfileRegistryStore.holderCountFor(wid) === 1, 2000,
+            "destroying view1 must release its claim while view2 remains held");
+
+        view2.destroy();
+        tryVerify(() => WebProfileRegistryStore.holderCountFor(wid) === 0, 2000,
+            "destroying the last view must drop holderCount to 0");
+    }
+
+    function test_qtWebView_switchingWorkshopId_releasesPreviousHolder() {
+        const widA = "evict-switch-a";
+        const widB = "evict-switch-b";
+        const view = freshWebComp.createObject(null, { workshopId: widA });
+        verify(view !== null);
+        compare(WebProfileRegistryStore.holderCountFor(widA), 1);
+        compare(WebProfileRegistryStore.holderCountFor(widB), 0);
+
+        // Switching to a different workshopId must release the old claim and
+        // acquire the new one.
+        view.workshopId = widB;
+        compare(WebProfileRegistryStore.holderCountFor(widA), 0,
+            "switching away from widA must release its holder claim");
+        compare(WebProfileRegistryStore.holderCountFor(widB), 1,
+            "switching to widB must acquire its holder claim");
+
+        // Reassigning an equivalent sanitized spelling must keep the claim.
+        view.workshopId = "evict-switch-/b";
+        compare(WebProfileRegistryStore.holderCountFor(widB), 1,
+            "same sanitized storageName must not falsely release the held profile");
+
+        // Clearing workshopId leaves web.profile on widB (Binding RestoreNone),
+        // so the claim stays held until the view is destroyed or acquires a new one.
+        view.workshopId = "";
+        compare(WebProfileRegistryStore.holderCountFor(widB), 1,
+            "clearing workshopId while view is still live must keep widB held");
+
+        view.destroy();
+        tryVerify(() => WebProfileRegistryStore.holderCountFor(widB) === 0, 2000,
+            "destroying view after clearing workshopId must still release widB");
+    }
 }

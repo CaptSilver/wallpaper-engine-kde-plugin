@@ -46,13 +46,28 @@ Item {
     property var _lastPermissionDialog: null
     property var _persistDecisionForTest: null
     property var _lastConsoleForward: null
-    // The profile is looked up by name, not owned by this view -- see the
-    // WebProfileRegistry declaration below for why. null until workshopId is
-    // set, so a QtWebView built without one (or not yet given one) never
+    // The profile is looked up by name and ref-counted per live view -- see
+    // the WebProfileRegistry declaration below for why. null until workshopId
+    // is set, so a QtWebView built without one (or not yet given one) never
     // asks the registry to build a profile nobody can name. Exposed as a
     // property so QML tests can introspect it without walking the child
     // object tree.
-    readonly property var wallpaperProfile: workshopId ? profiles.profileFor(workshopId) : null
+    property var _heldProfile: null
+    property string _heldWorkshopId: ""
+    readonly property var wallpaperProfile: workshopId ? profiles.acquireProfile(workshopId, webItem) : null
+
+    // Release a previous claim only when the view switches to a different
+    // non-null profile: Binding below uses RestoreNone when wallpaperProfile
+    // becomes null, so web.profile keeps referencing _heldProfile until the
+    // view moves to another profile or is destroyed.
+    onWallpaperProfileChanged: {
+        if (wallpaperProfile !== null) {
+            if (_heldProfile !== null && _heldProfile !== wallpaperProfile && _heldWorkshopId)
+                profiles.releaseProfile(_heldWorkshopId, webItem);
+            _heldProfile = wallpaperProfile;
+            _heldWorkshopId = workshopId;
+        }
+    }
 
     // Long-pause escalation: after this many ms of sustained pause, the
     // WebEngineView is escalated from Frozen → Discarded.  Discarded
@@ -573,7 +588,18 @@ Item {
         }
     }
     Component.onCompleted: {
-    //target: web.children[0] ? web.children[0] : null
+        if (wallpaperProfile !== null && _heldProfile === null) {
+            _heldProfile = wallpaperProfile;
+            _heldWorkshopId = workshopId;
+        }
+    }
+    Component.onDestruction: {
+        const wid = _heldWorkshopId || workshopId;
+        if (wid) {
+            profiles.releaseProfile(wid, webItem);
+            _heldProfile = null;
+            _heldWorkshopId = "";
+        }
     }
 
     function play(){

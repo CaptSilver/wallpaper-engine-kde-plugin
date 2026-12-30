@@ -19,6 +19,7 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickWebEngineProfile>
@@ -26,6 +27,8 @@
 #include <QTest>
 #include <QVariantMap>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
+
+#include <memory>
 
 using wekde::WebProfileRegistry;
 using wekde::WebUrlInterceptor;
@@ -71,6 +74,14 @@ bool homeContainsDefaultProfileDir(const QString& home) {
     }
     return false;
 }
+
+struct ScopedEvictDelay {
+    explicit ScopedEvictDelay(int delayMs): previous(WebProfileRegistry::idleEvictDelayMs()) {
+        WebProfileRegistry::setIdleEvictDelayMsForTest(delayMs);
+    }
+    ~ScopedEvictDelay() { WebProfileRegistry::setIdleEvictDelayMsForTest(previous); }
+    int previous;
+};
 
 } // namespace
 
@@ -205,8 +216,9 @@ private slots:
     // tst_safewallpaperbridgecontroller.cpp). Drive it through a real
     // QQmlEngine so a method that quietly stops being Q_INVOKABLE fails here.
     void methodsAreReachableFromQml() {
-        QQmlEngine    engine;
-        QQmlComponent component(&engine);
+        ScopedEvictDelay delay(20);
+        QQmlEngine       engine;
+        QQmlComponent    component(&engine);
         component.setData(R"QML(
             import QtQuick
             import wekde.test 1.0
@@ -215,12 +227,19 @@ private slots:
                 property QtObject reg: WebProfileRegistry {}
                 property string storageName: ""
                 property int    baseDirCalls: 0
+                property int    holdersWhileHeld: -1
+                property int    holdersAfterRelease: -1
                 function driveFromJs() {
                     var profile = root.reg.profileFor("t-qml-reach");
                     root.storageName = profile.storageName;
                     var interceptor = root.reg.interceptorFor("t-qml-reach");
                     interceptor.setWallpaperBaseDir("/tmp/x");
                     root.baseDirCalls = root.reg.liveProfileCount();
+                    var acquired = root.reg.acquireProfile("t-qml-reach-acq", root);
+                    root.holdersWhileHeld = root.reg.holderCountFor("t-qml-reach-acq");
+                    root.reg.releaseProfile("t-qml-reach-acq", root);
+                    root.holdersAfterRelease = root.reg.holderCountFor("t-qml-reach-acq");
+                    if (acquired === null) root.holdersWhileHeld = -99;
                 }
             }
         )QML",
@@ -231,6 +250,12 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(root.data(), "driveFromJs"));
         QCOMPARE(root->property("storageName").toString(), QStringLiteral("wek-wp-t-qml-reach"));
         QVERIFY(root->property("baseDirCalls").toInt() >= 1);
+        QCOMPARE(root->property("holdersWhileHeld").toInt(), 1);
+        QCOMPARE(root->property("holdersAfterRelease").toInt(), 0);
+        // Drain the eviction of t-qml-reach-acq so no pending timer crosses into later tests.
+        WebProfileRegistry reg;
+        const int          expectedAfterEvict = root->property("baseDirCalls").toInt();
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), expectedAfterEvict, 2000);
     }
 
     // The actual regression: two views on the SAME profile object (the
@@ -380,6 +405,323 @@ private slots:
         QMetaObject::invokeMethod(
             root.data(), "viewProfile", Q_RETURN_ARG(QVariant, viewProfileVariant));
         QCOMPARE(viewProfileVariant.value<QObject*>(), expectedProfile);
+    }
+
+    void idleEvictDelayMs_defaultsTo60SecondsAndClampsNegative() {
+        QCOMPARE(WebProfileRegistry::idleEvictDelayMs(), 60000);
+        {
+            ScopedEvictDelay guard(25);
+            QCOMPARE(WebProfileRegistry::idleEvictDelayMs(), 25);
+            WebProfileRegistry::setIdleEvictDelayMsForTest(-10);
+            QCOMPARE(WebProfileRegistry::idleEvictDelayMs(), 0);
+        }
+        QCOMPARE(WebProfileRegistry::idleEvictDelayMs(), 60000);
+    }
+
+    void acquireProfile_lastHolderDestroyed_evictsAfterGracePeriodAndRebuildsCleanly() {
+        ScopedEvictDelay   delay(30);
+        WebProfileRegistry reg;
+        const int          before = reg.liveProfileCount();
+
+        auto              holder1 = QScopedPointer<QObject>(new QObject);
+        QPointer<QObject> p1      = reg.acquireProfile("t-evict-basic", holder1.data());
+        QPointer<QObject> i1      = reg.interceptorFor("t-evict-basic");
+        QVERIFY(! p1.isNull());
+        QVERIFY(! i1.isNull());
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+        QCOMPARE(reg.holderCountFor("t-evict-basic"), 1);
+
+        // Destroying the last holder auto-releases via QObject::destroyed and
+        // starts the grace timer; the profile stays alive until the grace
+        // period expires.
+        holder1.reset();
+        QCOMPARE(reg.holderCountFor("t-evict-basic"), 0);
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+        QVERIFY(! p1.isNull());
+
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(p1.isNull(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(i1.isNull(), 2000);
+
+        // Re-acquiring after eviction constructs a fresh, properly configured
+        // profile and interceptor pair.
+        auto              holder2 = QScopedPointer<QObject>(new QObject);
+        QPointer<QObject> p2      = reg.acquireProfile("t-evict-basic", holder2.data());
+        QVERIFY(! p2.isNull());
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+        QCOMPARE(reg.holderCountFor("t-evict-basic"), 1);
+        auto* qprofile = qobject_cast<QQuickWebEngineProfile*>(p2.data());
+        QVERIFY(qprofile != nullptr);
+        QCOMPARE(qprofile->storageName(), QStringLiteral("wek-wp-t-evict-basic"));
+        QCOMPARE(qprofile->isOffTheRecord(), false);
+        QCOMPARE(qprofile->httpCacheType(), QQuickWebEngineProfile::DiskHttpCache);
+        QCOMPARE(qprofile->httpCacheMaximumSize(), 50 * 1024 * 1024);
+        assertInterceptorGatesFileScheme(reg.interceptorFor("t-evict-basic"));
+
+        holder2.reset();
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(p2.isNull(), 2000);
+    }
+
+    void acquireProfile_reacquiredDuringGracePeriod_cancelsEvictionAndReturnsSameProfile() {
+        ScopedEvictDelay   delay(80);
+        WebProfileRegistry reg;
+        const int          before = reg.liveProfileCount();
+
+        auto              holder1 = QScopedPointer<QObject>(new QObject);
+        QPointer<QObject> p1      = reg.acquireProfile("t-evict-reacquire", holder1.data());
+        QVERIFY(! p1.isNull());
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+
+        holder1.reset();
+        QCOMPARE(reg.holderCountFor("t-evict-reacquire"), 0);
+        QTest::qWait(20); // mid-grace-period
+
+        auto              holder2 = QScopedPointer<QObject>(new QObject);
+        QPointer<QObject> p2      = reg.acquireProfile("t-evict-reacquire", holder2.data());
+        QCOMPARE(p2.data(), p1.data());
+        QCOMPARE(reg.holderCountFor("t-evict-reacquire"), 1);
+
+        // Wait well past the original 80 ms grace timer: eviction must stay
+        // cancelled while holder2 is alive.
+        QTest::qWait(160);
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+        QVERIFY(! p1.isNull());
+        QCOMPARE(reg.acquireProfile("t-evict-reacquire", holder2.data()), p1.data());
+
+        holder2.reset();
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(p1.isNull(), 2000);
+    }
+
+    void acquireProfile_twoSimultaneousHolders_onlyEvictsAfterLastHolderLeaves() {
+        ScopedEvictDelay   delay(30);
+        WebProfileRegistry reg;
+        const int          before = reg.liveProfileCount();
+
+        auto              holder1 = QScopedPointer<QObject>(new QObject);
+        auto              holder2 = QScopedPointer<QObject>(new QObject);
+        QPointer<QObject> p1      = reg.acquireProfile("t-evict-two-holders", holder1.data());
+        QPointer<QObject> p2      = reg.acquireProfile("t-evict-two-holders", holder2.data());
+        QCOMPARE(p1.data(), p2.data());
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+        QCOMPARE(reg.holderCountFor("t-evict-two-holders"), 2);
+
+        // Destroying holder1 leaves holder2 holding the profile — must not
+        // evict even well past the grace period.
+        holder1.reset();
+        QCOMPARE(reg.holderCountFor("t-evict-two-holders"), 1);
+        QTest::qWait(100);
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+        QVERIFY(! p1.isNull());
+
+        // Destroying holder2 drops refCount to 0 and schedules eviction.
+        holder2.reset();
+        QCOMPARE(reg.holderCountFor("t-evict-two-holders"), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(p1.isNull(), 2000);
+    }
+
+    void acquireAndRelease_areIdempotentForDuplicateAndUnknownCalls() {
+        ScopedEvictDelay   delay(30);
+        WebProfileRegistry reg;
+        const int          before = reg.liveProfileCount();
+
+        QObject holder;
+        QObject bystander;
+
+        // Releasing an unknown id or a null holder must be a safe no-op and
+        // must never create an entry.
+        reg.releaseProfile("t-evict-unknown", &holder);
+        reg.releaseProfile("t-evict-unknown", nullptr);
+        QCOMPARE(reg.liveProfileCount(), before);
+        QCOMPARE(reg.holderCountFor("t-evict-unknown"), 0);
+
+        // Duplicate acquire by the same holder must deduplicate to refCount 1.
+        QPointer<QObject> p1 = reg.acquireProfile("t-evict-idempotent", &holder);
+        QPointer<QObject> p2 = reg.acquireProfile("t-evict-idempotent", &holder);
+        QCOMPARE(p1.data(), p2.data());
+        QCOMPARE(reg.holderCountFor("t-evict-idempotent"), 1);
+
+        // Releasing a holder that never acquired this profile must not affect
+        // the real holder.
+        reg.releaseProfile("t-evict-idempotent", &bystander);
+        QCOMPARE(reg.holderCountFor("t-evict-idempotent"), 1);
+
+        // A single explicit release drops refCount from 1 -> 0; a second
+        // release is a safe no-op.
+        reg.releaseProfile("t-evict-idempotent", &holder);
+        QCOMPARE(reg.holderCountFor("t-evict-idempotent"), 0);
+        reg.releaseProfile("t-evict-idempotent", &holder);
+        QCOMPARE(reg.holderCountFor("t-evict-idempotent"), 0);
+
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(p1.isNull(), 2000);
+    }
+
+    void acquireProfile_autoReleaseSurvivesRegistryFacadeDestruction() {
+        ScopedEvictDelay  delay(30);
+        auto              holder = QScopedPointer<QObject>(new QObject);
+        QPointer<QObject> profile;
+        int               before = 0;
+
+        {
+            WebProfileRegistry transientReg;
+            before  = transientReg.liveProfileCount();
+            profile = transientReg.acquireProfile("t-evict-facade-gone", holder.data());
+            QCOMPARE(transientReg.liveProfileCount(), before + 1);
+            QCOMPARE(transientReg.holderCountFor("t-evict-facade-gone"), 1);
+        }
+
+        // transientReg is already gone; destroying holder must still trigger
+        // auto-release and eviction.
+        holder.reset();
+        WebProfileRegistry observer;
+        QTRY_COMPARE_WITH_TIMEOUT(observer.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(profile.isNull(), 2000);
+    }
+
+    void acquireProfile_sanitizedAliasesShareHolders() {
+        ScopedEvictDelay   delay(30);
+        WebProfileRegistry reg;
+        const int          before = reg.liveProfileCount();
+
+        QObject           holder1;
+        QObject           holder2;
+        QPointer<QObject> p1 = reg.acquireProfile("t-alias-42", &holder1);
+        QPointer<QObject> p2 = reg.acquireProfile("t-alias-/42!", &holder2);
+        QCOMPARE(p1.data(), p2.data());
+        QCOMPARE(reg.holderCountFor("t-alias-42"), 2);
+        QCOMPARE(reg.holderCountFor("t-alias-/42!"), 2);
+
+        reg.releaseProfile("t-alias-/42!", &holder1);
+        QCOMPARE(reg.holderCountFor("t-alias-42"), 1);
+        reg.releaseProfile("t-alias-42", &holder2);
+        QCOMPARE(reg.holderCountFor("t-alias-42"), 0);
+
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(p1.isNull(), 2000);
+    }
+
+    void acquireProfile_nullHolderAndProfileFor_cancelPendingEviction() {
+        ScopedEvictDelay   delay(40);
+        WebProfileRegistry reg;
+        const int          before = reg.liveProfileCount();
+
+        auto              holder = QScopedPointer<QObject>(new QObject);
+        QPointer<QObject> p1     = reg.acquireProfile("t-evict-cancel-untracked", holder.data());
+        holder.reset();
+        QCOMPARE(reg.holderCountFor("t-evict-cancel-untracked"), 0);
+
+        // Legacy untracked lookup cancels any pending idle eviction so it
+        // never returns a profile about to be torn down.
+        QCOMPARE(reg.acquireProfile("t-evict-cancel-untracked", nullptr), p1.data());
+        QTest::qWait(100);
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+        QVERIFY(! p1.isNull());
+
+        // Re-acquiring and releasing with a real holder lets it evict cleanly.
+        QObject cleanupHolder;
+        QCOMPARE(reg.acquireProfile("t-evict-cancel-untracked", &cleanupHolder), p1.data());
+        reg.releaseProfile("t-evict-cancel-untracked", &cleanupHolder);
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(p1.isNull(), 2000);
+    }
+
+    void acquireProfile_realWebEngineView_evictsAndReloadsCleanly() {
+        ScopedEvictDelay   delay(50);
+        WebProfileRegistry reg;
+        const int          before = reg.liveProfileCount();
+
+        struct OwnedView {
+            std::unique_ptr<QQmlEngine> engine;
+            std::unique_ptr<QObject>    root;
+        };
+
+        auto buildAndLoad = [&](const QString& htmlBody) -> OwnedView {
+            OwnedView owned;
+            owned.engine = std::make_unique<QQmlEngine>();
+            QQmlComponent component(owned.engine.get());
+            component.setData(R"QML(
+                import QtQuick
+                import QtWebEngine 1.10
+                import wekde.test 1.0
+                Item {
+                    id: root
+                    property QtObject reg: WebProfileRegistry {}
+                    property string workshopId: ""
+                    property string htmlBody: ""
+                    property int status: -1
+                    readonly property var wallpaperProfile:
+                        workshopId ? reg.acquireProfile(workshopId, root) : null
+
+                    Binding {
+                        target: view
+                        property: "profile"
+                        value: root.wallpaperProfile
+                        when: root.wallpaperProfile !== null
+                        restoreMode: Binding.RestoreNone
+                    }
+
+                    WebEngineView {
+                        id: view
+                        onLoadingChanged: (info) => { root.status = info.status }
+                        Component.onCompleted: {
+                            loadHtml(root.htmlBody, "file:/tmp/");
+                        }
+                    }
+
+                    Component.onDestruction: {
+                        if (workshopId) reg.releaseProfile(workshopId, root);
+                    }
+                }
+            )QML",
+                              QUrl());
+            if (! component.isReady()) {
+                qWarning() << component.errorString();
+                owned.engine.reset();
+                return owned;
+            }
+            QVariantMap initial;
+            initial.insert(QStringLiteral("workshopId"), QStringLiteral("t-evict-real-view"));
+            initial.insert(QStringLiteral("htmlBody"), htmlBody);
+            owned.root.reset(component.createWithInitialProperties(initial));
+            return owned;
+        };
+
+        const int LoadSucceededStatus = 2;
+
+        OwnedView view1 = buildAndLoad("<html><body>pass 1</body></html>");
+        QVERIFY(view1.root != nullptr);
+        QPointer<QObject> p1 = view1.root->property("wallpaperProfile").value<QObject*>();
+        QVERIFY(! p1.isNull());
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+        QCOMPARE(reg.holderCountFor("t-evict-real-view"), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(
+            view1.root->property("status").toInt(), LoadSucceededStatus, 15000);
+
+        // Tear down view1 (root before engine) and wait for the idle grace timer
+        // to evict p1.
+        view1.root.reset();
+        view1.engine.reset();
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(p1.isNull(), 2000);
+
+        // Re-open the exact same storageName on a fresh Chromium context and
+        // verify it loads cleanly without stalling.
+        OwnedView view2 = buildAndLoad("<html><body>pass 2</body></html>");
+        QVERIFY(view2.root != nullptr);
+        QPointer<QObject> p2 = view2.root->property("wallpaperProfile").value<QObject*>();
+        QVERIFY(! p2.isNull());
+        QCOMPARE(reg.liveProfileCount(), before + 1);
+        QCOMPARE(reg.holderCountFor("t-evict-real-view"), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(
+            view2.root->property("status").toInt(), LoadSucceededStatus, 15000);
+
+        view2.root.reset();
+        view2.engine.reset();
+        QTRY_COMPARE_WITH_TIMEOUT(reg.liveProfileCount(), before, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(p2.isNull(), 2000);
     }
 };
 

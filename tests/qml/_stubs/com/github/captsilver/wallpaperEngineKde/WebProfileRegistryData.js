@@ -21,6 +21,7 @@
 
 var _profiles = ({});
 var _interceptors = ({});
+var _holders = ({});
 var _calls = [];
 
 function storageNameFor(workshopId) {
@@ -63,12 +64,37 @@ function profileFor(workshopId, owner) {
     return _profiles[ensure(workshopId, owner)];
 }
 
+function acquireProfile(workshopId, holder, owner) {
+    _calls.push(workshopId === undefined || workshopId === null ? "" : String(workshopId));
+    var name = ensure(workshopId, owner);
+    if (holder) {
+        if (!_holders[name]) _holders[name] = [];
+        if (_holders[name].indexOf(holder) === -1)
+            _holders[name].push(holder);
+    }
+    return _profiles[name];
+}
+
+function releaseProfile(workshopId, holder) {
+    if (!holder) return;
+    var name = storageNameFor(workshopId);
+    var list = _holders[name];
+    if (!list) return;
+    var idx = list.indexOf(holder);
+    if (idx !== -1) list.splice(idx, 1);
+}
+
 function interceptorFor(workshopId, owner) {
     return _interceptors[ensure(workshopId, owner)];
 }
 
 function liveProfileCount() {
     return Object.keys(_profiles).length;
+}
+
+function holderCountFor(workshopId) {
+    var list = _holders[storageNameFor(workshopId)];
+    return list ? list.length : 0;
 }
 
 // Test seam: a snapshot of every workshopId passed to profileFor(), in call

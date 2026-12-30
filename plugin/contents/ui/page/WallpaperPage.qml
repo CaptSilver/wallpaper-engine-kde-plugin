@@ -163,7 +163,14 @@ RowLayout {
                             // every chip. The Popup stays open until
                             // click-outside or Escape.
                             onTriggered: (source) => {
-                                filterPopup.x = source.x + filterPopup.width / 2
+                                if (filterPopup.visible) {
+                                    filterPopup.close()
+                                    return
+                                }
+                            
+                                filterPopup.parent = source
+                                filterPopup.x = (source.width - filterPopup.width) / 2
+                                filterPopup.y = source.height
                                 filterPopup.open()
                             }
                         },
@@ -243,7 +250,7 @@ RowLayout {
                 height: Math.min(
                     (left_content ? left_content.height : 600) - 80,
                     520)
-                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 
                 contentItem: ColumnLayout {
                     spacing: 4

@@ -1,5 +1,5 @@
 Name:    wallpaper-engine-kde-plugin-qt6
-Version: 1.5.4
+Version: 1.6.0
 Release: 1%{?dist}
 Summary: A KDE wallpaper plugin integrating Wallpaper Engine (Plasma 6)
 
@@ -225,6 +225,44 @@ ctest --test-dir _build/tests \
 %{_datadir}/knotifications6/wek.notifyrc
 
 %changelog
+* Wed Dec 30 2026 packager - 1.6.0-1
+- Auto-pause during Feral GameMode or active VR runtimes (vrcompositor,
+  wivrn-server, monado-service) via the new PauseOnGameModeOrVr setting
+  (enabled by default), and stop pausing on the NoCharge battery state.
+- Evict managed scene render targets after 15 s of sustained pause
+  (configurable via WEKDE_PAUSE_EVICT_MS) and recreate them on resume so
+  fullscreen games and VR reclaim VRAM.
+- Reduce VRAM overhead and fix long-session leaks: cap VMA's large-heap
+  block size to 32 MiB on 4K HDR scenes; fix HWVideoTextureDecoder
+  cross-thread EGL teardown leaks and drmprime-overlay probe errors;
+  evict idle QtWebEngine wallpaper profiles after a 60 s ref-counted
+  grace window; unload hidden, paused, or static single-frame picker
+  AnimatedImage instances and disable detail-pane caching; replace
+  TextureNode's OpenGL texture 0 placeholder and scope GlExtra semaphore
+  error checks to eliminate GL_INVALID_ENUM spam during scene handoffs.
+- Add an MPRIS media player filter setting with detected-player dropdown
+  and refresh, and automatically switch when another matching player
+  starts playing while the current player is paused or stopped.
+- Desktop and settings fixes: forward desktop mouse presses to scenes on
+  Plasma 6.8.4; let D-Bus and global-shortcut mute override a wallpaper's
+  saved mute; hand the D-Bus control surface to a surviving screen when
+  the owner closes; stop Apply from replaying scene-option resets; build
+  diagnostic bundles asynchronously; query initial logind Active state on
+  startup; deduplicate multi-monitor notifications in WekNotifier; drop
+  the unimplemented screen-lock policy option (fall back to Pause).
+- Scene renderer and script fixes: replay stacked/trailing effect
+  commands with buffer swaps; fix colorBlendMode terminal overwrite
+  blending; preserve scene.json effect names; gate reflected_perspective
+  on _rt_Reflection readers; map .tex types 10 and 11 to RG16F and R16F;
+  fix hit-testing on rotated/sheared layers and CJK fallback glyph
+  advance; reload non-growable text pointsize sliders; prevent skipped
+  frames or failed external texture/semaphore imports from hanging
+  handoffs; define wallpaperRegisterAudioListener in the web page shim;
+  pick up late-registered audio buffers; preserve scripted video
+  pause/stop and rate=0; run top-level author scripts under the JS
+  watchdog; drop unused Qt 5 / pre-6.5 MpvBackend branches for Debian
+  Trixie -Werror builds.
+
 * Tue Dec 15 2026 packager - 1.5.4-1
 - Particles drawn through the geometry shader, which covers most particles in
   most scenes, show again on Wallpaper Engine installs with the December 2026

@@ -209,4 +209,85 @@ TestCase {
     function test_grid_iconSize_isKirigamiIconSizesLarge() {
         compare(grid.iconSize, Kirigami.Units.iconSizes.large);
     }
+
+    function _isAnimatedImage(n) {
+        return n && n.toString && n.toString().indexOf("QQuickAnimatedImage") === 0;
+    }
+
+    function _findRightContent() {
+        return _findFirstByPredicate(page, n =>
+            n && typeof n.wpmodel !== "undefined" && typeof n.image_size === "number");
+    }
+
+    function test_detailPane_preview_doesNotCacheDecodedFrames() {
+        const rc = _findRightContent();
+        verify(rc, "right_content not found inside WallpaperPage");
+        const detailPreview = _findFirstByPredicate(rc, n =>
+            n && typeof n.sourceWidth === "number" && typeof n.firstFrameDecoded === "boolean");
+        verify(detailPreview, "detail-pane PreviewAnimatedImage not found");
+        compare(detailPreview.cache, false,
+                "detail-pane preview must not retain decoded frames in Qt's image cache");
+    }
+
+    function test_switchingTabAwayFromWallpapers_unloadsGridAndDetailAnimations() {
+        const prevTcVisible = tc.visible;
+        const bar = _findFirstByPredicate(cfg, n =>
+            n && n.toString && n.toString().indexOf("TabBar") >= 0
+            && typeof n.currentIndex === "number");
+        verify(bar, "TabBar not found in config tree");
+        const rc = _findRightContent();
+        verify(rc, "right_content not found inside WallpaperPage");
+
+        const prevTab = bar.currentIndex;
+        const prevReduced = grid.reducedMotion;
+        const prevAnimActive = grid.animatedPreviewActive;
+        const prevCfgW = cfg.width;
+        const prevCfgH = cfg.height;
+        try {
+            tc.visible = true;
+            cfg.width = 1024;
+            cfg.height = 768;
+            bar.currentIndex = 0;
+            grid.reducedMotion = false;
+            grid.animatedPreviewActive = true;
+
+            const dir = Qt.resolvedUrl("../fixtures/previews").toString();
+            _injectFixtureModel([{
+                workshopid: "701", path: dir, file: "scene.pkg", type: "scene",
+                title: "Animated 701", preview: "animated.gif",
+                contentrating: "Everyone", tags: [], favor: false,
+                playlists: [], loaded: true, modified: 1701,
+            }]);
+
+            tryVerify(() => grid.view.itemAtIndex(0) != null, 2000,
+                      "grid delegate never materialised");
+            grid.view.currentIndex = 0;
+            tryVerify(() => _findFirstByPredicate(grid.view.itemAtIndex(0), _isAnimatedImage) != null,
+                      3000, "grid delegate preview never animated");
+            tryVerify(() => _findFirstByPredicate(rc, _isAnimatedImage) != null,
+                      3000, "detail pane preview never animated");
+
+            // Switch away from the Wallpapers tab (StackLayout hides WallpaperPage).
+            bar.currentIndex = 3;
+            tryVerify(() => !page.visible, 2000, "WallpaperPage stayed visible after tab switch");
+            compare(_findFirstByPredicate(cfg, _isAnimatedImage), null,
+                    "AnimatedImage instances must unload when leaving the Wallpapers tab");
+
+            // Switching back resumes both previews cleanly.
+            bar.currentIndex = 0;
+            tryVerify(() => page.visible, 2000, "WallpaperPage did not reappear");
+            tryVerify(() => _findFirstByPredicate(grid.view.itemAtIndex(0), _isAnimatedImage) != null,
+                      3000, "grid delegate preview did not resume on returning to Wallpapers tab");
+            tryVerify(() => _findFirstByPredicate(rc, _isAnimatedImage) != null,
+                      3000, "detail pane preview did not resume on returning to Wallpapers tab");
+        } finally {
+            bar.currentIndex = prevTab;
+            grid.reducedMotion = prevReduced;
+            grid.animatedPreviewActive = prevAnimActive;
+            cfg.width = prevCfgW;
+            cfg.height = prevCfgH;
+            tc.visible = prevTcVisible;
+            _injectFixtureModel([]);
+        }
+    }
 }

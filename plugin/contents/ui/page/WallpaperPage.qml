@@ -531,7 +531,7 @@ RowLayout {
                     source: Common.getWpModelPreviewSource(right_content.wpmodel)
                     sourceWidth: right_content.image_size
                     fillMode: Image.PreserveAspectFit
-                    cache: true
+                    cache: false
                 }
 
                 Text {

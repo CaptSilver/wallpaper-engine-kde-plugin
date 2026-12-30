@@ -12,6 +12,10 @@ import "../../plugin/contents/ui" as Plugin
 TestCase {
     id: tc
     name: "WallpaperGridBrokenPreview"
+    // QtTest's TestCase defaults to visible: false, which hides every child
+    // item. Keep it visible so PreviewAnimatedImage actually loads animations
+    // for valid previews while still blocking broken ones.
+    visible: true
     width: 1024; height: 768
     when: windowShown
 

@@ -188,15 +188,15 @@ KCM.GridView {
 
             Component {
                 id: animatedPre
-                // Not a bare AnimatedImage: a preview.gif whose first frame
-                // fails to decode crashes Qt 6.12's (see PreviewAnimatedImage).
+                // Not a bare AnimatedImage: PreviewAnimatedImage guards Qt 6.12's
+                // broken-GIF recursion and unloads its QMovie when hidden or in a
+                // hidden dialog window so preview FDs don't linger in plasmashell.
                 PreviewAnimatedImage {
                     anchors.fill: parent
                     source: Common.getWpModelPreviewSource(model);
                     sourceWidth: parent.width
                     fillMode: Image.PreserveAspectCrop
                     cache: false
-                    onVisibleChanged: paused = !visible
                 }
             }
 

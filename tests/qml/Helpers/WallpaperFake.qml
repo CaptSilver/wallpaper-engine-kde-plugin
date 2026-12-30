@@ -34,6 +34,7 @@ Item {
         "PauseBatPercent":     0,
         "PauseDebugLogging":   false,
         "ScreenSaverPolicy":   1,        // Pause (default)
+        "PauseOnGameModeOrVr": true,     // Pause during GameMode or VR (default)
         "SortMode":            0,
         "VideoBackend":        0,
         "MuteAudio":           false,

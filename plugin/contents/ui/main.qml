@@ -142,6 +142,8 @@ Rectangle {
                        && !ttyMonitor.sleeping
                        && !(lockMonitor.active
                             && wallpaper.configuration.ScreenSaverPolicy !== 0)
+                       && !(gameModeVrMonitor.active
+                            && wallpaper.configuration.PauseOnGameModeOrVr)
 
     // detect TTY switch and pause wallpaper(s)
     TTYSwitchMonitor {
@@ -171,6 +173,15 @@ Rectangle {
     ScreenSaverMonitor {
         id: lockMonitor
         onActiveChanged: diagnostics.logPauseTransition("screensaver", !lockMonitor.active)
+    }
+
+    // Pause rendering while Feral GameMode or an active VR compositor
+    // (SteamVR / WiVRn / Monado) is running so the wallpaper does not compete
+    // for GPU time or VRAM. Disabled when PauseOnGameModeOrVr is off.
+    GameModeVrMonitor {
+        id: gameModeVrMonitor
+        enabled: wallpaper.configuration.PauseOnGameModeOrVr
+        onActiveChanged: diagnostics.logPauseTransition("gameModeVr", !gameModeVrMonitor.active)
     }
 
     property string nowBackend: ""

@@ -37,6 +37,7 @@ Flickable {
 
     property alias cfg_PauseOnBatPower: chkbox_pauseOnBatPower.checked
     property alias cfg_PauseBatPercent: spin_pauseBatPercent.value
+    property alias cfg_PauseOnGameModeOrVr: chkbox_pauseOnGameModeOrVr.checked
     // Default 1 (Pause) matches plugin/contents/config/main.xml. Stored as a
     // plain int rather than aliasing cbScreenSaverPolicy.currentIndex so a
     // legacy/unknown stored value (such as 2 or -1) isn't clamped by ComboBox
@@ -180,6 +181,22 @@ Flickable {
                         Layout.fillWidth: true
                         color: Kirigami.Theme.disabledTextColor
                         text: i18nc("@info screensaver policy help text", "Lock-screen state is session-wide on Plasma; every screen pauses together. There is no per-screen lock policy.")
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+            OptionItem {
+                text: i18nc("@label settings option", "Pause during GameMode or VR")
+                text_color: Kirigami.Theme.textColor
+                icon: '../../images/pause.svg'
+                actor: Switch {
+                    id: chkbox_pauseOnGameModeOrVr
+                }
+                contentBottom: ColumnLayout {
+                    Text {
+                        Layout.fillWidth: true
+                        color: Kirigami.Theme.disabledTextColor
+                        text: i18nc("@info GameMode/VR pause help text", "Pauses rendering when Feral GameMode or a VR runtime (SteamVR, WiVRn, or Monado) is active so the wallpaper does not compete for GPU time or VRAM.")
                         wrapMode: Text.Wrap
                     }
                 }

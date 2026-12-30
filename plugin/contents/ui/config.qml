@@ -70,6 +70,7 @@ ColumnLayout {
     // read and wrote their own alias fine) while silently never saving.
     property alias  cfg_PresentMode:         settingPage.cfg_PresentMode
     property alias  cfg_ScreenSaverPolicy:   settingPage.cfg_ScreenSaverPolicy
+    property alias  cfg_PauseOnGameModeOrVr: settingPage.cfg_PauseOnGameModeOrVr
     property alias  cfg_PlaylistNotifyOnAdvance: settingPage.cfg_PlaylistNotifyOnAdvance
     property alias  cfg_CacheQuotaMB:        settingPage.cfg_CacheQuotaMB
     property int    cfg_DisplayMode

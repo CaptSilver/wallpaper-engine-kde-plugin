@@ -323,6 +323,25 @@ TestCase {
         compare(sp.cfg_PlaylistNotifyOnAdvance, false);
     }
 
+    function test_cfgPauseOnGameModeOrVr_rootAliasRoundTripsThroughSettingPage() {
+        verify(cfg !== null);
+        verify(typeof cfg.cfg_PauseOnGameModeOrVr !== "undefined",
+               "config.qml must declare a root-level cfg_PauseOnGameModeOrVr alias");
+        const sp = _findSettingPageByKnownProp(cfg, "cfg_PauseOnGameModeOrVr");
+        verify(sp !== null, "SettingPage must expose cfg_PauseOnGameModeOrVr");
+        const orig = cfg.cfg_PauseOnGameModeOrVr;
+        try {
+            cfg.cfg_PauseOnGameModeOrVr = true;
+            compare(sp.cfg_PauseOnGameModeOrVr, true);
+            sp.cfg_PauseOnGameModeOrVr = false;
+            compare(cfg.cfg_PauseOnGameModeOrVr, false);
+            cfg.cfg_PauseOnGameModeOrVr = true;
+            compare(sp.cfg_PauseOnGameModeOrVr, true);
+        } finally {
+            cfg.cfg_PauseOnGameModeOrVr = orig;
+        }
+    }
+
     // ── cfg_RenderScale / cfg_MsaaMode: no declaration anywhere before the fix ─
     // Unlike cfg_PresentMode/cfg_ScreenSaverPolicy, SettingPage never declared
     // these locally either -- its render-resolution and anti-aliasing combo

@@ -319,6 +319,43 @@ if(Qt6Gui_FOUND AND Qt6Quick_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
+# ── GameModeVrMonitor unit tests ──────────────────────────────────────────────
+# Pure Qt6 Core+DBus+Test (no Quick/Gui needed). All unit tests inject a
+# disconnected bus + synthetic /proc scanner; the private-bus integration case
+# only runs when CTest wraps the binary in dbus-run-session with
+# WEK_TEST_PRIVATE_DBUS=1.
+find_package(Qt6 COMPONENTS DBus QUIET)
+if(Qt6DBus_FOUND)
+    add_executable(tst_gamemodevrmonitor
+        tst_gamemodevrmonitor.cpp
+        ${WEKDE_SRC_DIR}/GameModeVrMonitor.cpp
+    )
+    target_include_directories(tst_gamemodevrmonitor PRIVATE ${WEKDE_SRC_DIR})
+    target_link_libraries(tst_gamemodevrmonitor PRIVATE
+        Qt6::Core Qt6::Test Qt6::DBus)
+    if(COVERAGE)
+        target_compile_options(tst_gamemodevrmonitor PRIVATE ${_cov_compile_flags})
+        target_link_options(tst_gamemodevrmonitor PRIVATE ${_cov_link_flags})
+    endif()
+    if(MUTATION_TESTING)
+        target_compile_options(tst_gamemodevrmonitor PRIVATE
+            -fpass-plugin=${MULL_PLUGIN_PATH}
+            -g -grecord-command-line)
+    endif()
+    find_program(DBUS_RUN_SESSION dbus-run-session)
+    if(DBUS_RUN_SESSION)
+        add_test(NAME tst_gamemodevrmonitor
+            COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:tst_gamemodevrmonitor> -v2)
+        set_tests_properties(tst_gamemodevrmonitor PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;WEK_TEST_PRIVATE_DBUS=1")
+    else()
+        message(STATUS "dbus-run-session not found — tst_gamemodevrmonitor runs without a private bus")
+        add_test(NAME tst_gamemodevrmonitor COMMAND tst_gamemodevrmonitor -v2)
+        set_tests_properties(tst_gamemodevrmonitor PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
+endif()
+
 # ── MpvBackend Q_PROPERTY round-trip tests ────────────────────────────────────
 find_package(Qt6 COMPONENTS Gui Quick QUIET)
 find_package(PkgConfig QUIET)
@@ -1088,7 +1125,7 @@ set(_wek_all_test_targets
     tst_playlist_manager tst_main_integration tst_fakewallpaper_ownership tst_ttyswitchmonitor
     tst_safewallpaperbridge tst_safewallpaperbridgecontroller tst_weburlinterceptor
     tst_webprofileregistry tst_webpageload tst_qmlcachepurge tst_guithreadonce tst_wallpaperhost
-    tst_screensavermonitor
+    tst_screensavermonitor tst_gamemodevrmonitor
     tst_wekcontrol tst_wekshortcuts tst_weknotifier tst_wekdiagnostics)
 
 # ── Apply opt-in sanitizers to every C++ test target ──────────────────────────

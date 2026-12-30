@@ -12,6 +12,7 @@
 #include "MouseGrabber.hpp"
 #include "TTYSwitchMonitor.hpp"
 #include "ScreenSaverMonitor.hpp"
+#include "GameModeVrMonitor.hpp"
 #include "MprisMonitor.hpp"
 #include "PluginInfo.hpp"
 #include "FileHelper.hpp"
@@ -110,6 +111,7 @@ public:
         qmlRegisterType<mpv::MpvObject>(uri, WPVer[0], WPVer[1], "Mpv");
         qmlRegisterType<wekde::TTYSwitchMonitor>(uri, WPVer[0], WPVer[1], "TTYSwitchMonitor");
         qmlRegisterType<wekde::ScreenSaverMonitor>(uri, WPVer[0], WPVer[1], "ScreenSaverMonitor");
+        qmlRegisterType<wekde::GameModeVrMonitor>(uri, WPVer[0], WPVer[1], "GameModeVrMonitor");
         qmlRegisterType<wekde::MprisMonitor>(uri, WPVer[0], WPVer[1], "MprisMonitor");
         qmlRegisterType<wekde::FileHelper>(uri, WPVer[0], WPVer[1], "FileHelper");
         qmlRegisterType<wekde::WebAudioBridge>(uri, WPVer[0], WPVer[1], "WebAudioBridge");

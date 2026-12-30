@@ -23,6 +23,7 @@ add_library(${PROJECT_NAME}
 	MouseGrabber.cpp
 	TTYSwitchMonitor.cpp
 	ScreenSaverMonitor.cpp
+	GameModeVrMonitor.cpp
 	MprisMonitor.cpp
 	PluginInfo.cpp
 	FileHelper.cpp
